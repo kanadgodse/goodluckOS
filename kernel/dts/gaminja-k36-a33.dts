@@ -95,24 +95,6 @@
 		};
 	};
 
-	/* [gpiokey_para] key0/key1. The rest of the keys are in the gamepad below. */
-	volume-keys {
-		compatible = "gpio-keys-polled";
-		poll-interval = <20>;
-
-		key-volume-up {
-			label = "Volume Up";
-			linux,code = <KEY_VOLUMEUP>;
-			gpios = <&pio 7 4 GPIO_ACTIVE_LOW>;	/* PH4 */
-		};
-
-		key-volume-down {
-			label = "Volume Down";
-			linux,code = <KEY_VOLUMEDOWN>;
-			gpios = <&pio 7 5 GPIO_ACTIVE_LOW>;	/* PH5 */
-		};
-	};
-
 	/*
 	 * One input device for buttons and sticks, which looks to userspace
 	 * exactly like the GA36-MB's (same name, keys and axis ranges), so the
@@ -144,8 +126,14 @@
 		btn-thumbr-gpios = <&r_pio 0 3 GPIO_ACTIVE_LOW>;	/* PL3, code 318 */
 		btn-fn-gpios = <&pio 6 13 GPIO_ACTIVE_LOW>;	/* PG13, code 704 */
 
-		/* [joypad] amux-channel-mapping = "6 7 5 4": ADS1015 AIN2, AIN3, AIN1, AIN0 */
-		io-channels = <&stick_adc 6>, <&stick_adc 7>, <&stick_adc 5>, <&stick_adc 4>;
+		/*
+		 * The stock [joypad] amux-channel-mapping is "6 7 5 4", but in
+		 * another axis order than ours. Measured on the console: left
+		 * stick X = AIN0 (falls to the right), Y = AIN1 (rises going up);
+		 * right stick X = AIN3 (rises to the right), Y = AIN2 (falls
+		 * going up). ADS1015 channels 4-7 are AIN0-3 single-ended.
+		 */
+		io-channels = <&stick_adc 4>, <&stick_adc 5>, <&stick_adc 7>, <&stick_adc 6>;
 		io-channel-names = "x", "y", "rx", "ry";
 		invert-x;	/* invert-absx = 1 */
 		invert-y;	/* invert-absy = 1 */
@@ -231,6 +219,36 @@
 	};
 };
 
+/*
+ * The volume keys are on the LRADC ([key_para] key_used = 1), not on the
+ * PH4/PH5 GPIOs that [gpiokey_para] lists. Measured on the console, with
+ * vref = aldo3 (3.0 V) * 2/3: Volume Up reads 11/63 (about 349 mV, stock
+ * key2_vol = 390 mV), Volume Down 4/63 (about 127 mV, stock key1_vol =
+ * 190 mV). The driver picks the closest voltage.
+ */
+&lradc {
+	vref-supply = <&reg_aldo3>;
+	status = "okay";
+
+	button-349 {
+		label = "Volume Up";
+		linux,code = <KEY_VOLUMEUP>;
+		channel = <0>;
+		voltage = <349000>;
+	};
+
+	button-127 {
+		label = "Volume Down";
+		linux,code = <KEY_VOLUMEDOWN>;
+		channel = <0>;
+		voltage = <127000>;
+	};
+};
+
+/*
+ * SDC0: the slot the console boots from. On the K36 that is the right-hand
+ * slot (screen facing you), labelled TF2 in the shell.
+ */
 &mmc0 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&mmc0_pins>;
@@ -240,7 +258,7 @@
 	status = "okay";
 };
 
-/* [mmc1_para] is enabled in the fex. It may only be a pad on boards without a second slot. */
+/* SDC1: the left-hand slot, labelled TF1 on the K36. goodluckOS mounts it as the games card. */
 &mmc1 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&mmc1_pg_pins>;
