@@ -345,7 +345,7 @@
         Download your script.bin
     </button>
 
-    <button class="bad" x-show="variant && !variant.supported" @click="proceedWithUnsupportedVariant">
+    <button class="bad" x-show="variant && !variant.supported && !variant.blocked" @click="proceedWithUnsupportedVariant">
         Proceed Anyway <strong>(THIS MAY DAMAGE YOUR HARDWARE)</strong>
     </button>
   </div>
@@ -358,8 +358,9 @@
         <p>Be sure you download the correct version for your hardware. A33 builds are NOT compatible with A23 hardware and vice versa.</p>
     </div>
     <div class="row">
-        <a class="download button fullwidth" :href="latestImageUrl" x-text="'Download ' + desiredGoodluckBaseImageFileName + '_' + panelType + '.zip'"></a>
-        <select class="button secondary" x-model="panelType">
+        <a class="download button fullwidth" x-show="latestImageUrl" :href="latestImageUrl" x-text="'Download ' + desiredGoodluckBaseImageFileName + (variant && variant.image ? '' : '_' + panelType) + '.zip'"></a>
+        <p x-show="variant && !latestImageUrl">No released base image for this device yet. Build one from source (see BUILD.md) and load it below.</p>
+        <select class="button secondary" x-model="panelType" x-show="!(variant && variant.image)">
             <option value="panel1" selected>Panel 1</option>
             <option value="panel2">Panel 2</option>
         </select>
@@ -417,20 +418,35 @@ const createLog = () => ({
 const CONFIG = {
   SECTOR: 512,
 
-  // The stock SD card supplies sectors [1, STOCK_END_SECTOR). goodluck.img
-  // supplies sector 0 (MBR) and everything from STOCK_END_SECTOR onward,
-  // which is where android_boot.img starts.
-  STOCK_END_SECTOR: 172032,
-
-  // Where the baked-in script.bin lives on the stock card, and how much to look at.
-  SCRIPT_BIN_OFFSET: 20340736,
+  // How much of the stock card to look at for script.bin.
   SCRIPT_BIN_MAX_LENGTH: 131072,
+
+  // GA36-MB: the stock card supplies sectors [1, STOCK_END_SECTOR). goodluck.img
+  // supplies sector 0 (MBR) and everything from STOCK_END_SECTOR onward, which is
+  // where android_boot.img starts. script.bin is at a fixed offset.
+  GA36MB: {
+    SCRIPT_BIN_OFFSET: 20340736,
+    STOCK_END_SECTOR: 172032
+  },
+
+  // Gaminja K36: script.bin and the partitions move from unit to unit, so they're
+  // looked up on each card. The stock U-Boot loads uImage from the "boot" FAT of
+  // the Allwinner (softw411) partition table found at [card_boot] logical_start.
+  // The stock card supplies sectors [1, boot start); goodluck.img's own boot FAT
+  // (stored at BASE_BOOT_SECTOR) is put where that unit's boot partition is.
+  K36: {
+    SCRIPT_BIN_SCAN_BYTES: 32 * 1024 * 1024,
+    DEFAULT_LOGICAL_START: 40960,
+    BASE_BOOT_SECTOR: 50688,
+    BASE_BOOT_SECTORS: 16384
+  },
 
   GOODLUCK_BASE_IMAGE_URLS: {
     "a33_panel1": "https://github.com/CodeZombie/goodluckOS/releases/download/0.1.0/goodluck_base_a33_panel1.zip",
     "a23_panel1": "https://github.com/CodeZombie/goodluckOS/releases/download/0.1.0/goodluck_base_a23_panel1.zip",
     "a33_panel2": "https://github.com/CodeZombie/goodluckOS/releases/download/0.1.0/goodluck_base_a33_panel2.zip",
     "a23_panel2": "https://github.com/CodeZombie/goodluckOS/releases/download/0.1.0/goodluck_base_a23_panel2.zip"
+    // "gaminja_k36": not released yet
   },
 
   KNOWN_HASHES: {
@@ -519,6 +535,89 @@ function computeScriptBinLength(buffer) {
   return maxEnd;
 }
 
+/** Reads one value from script.bin: a number, a string, or null if it isn't there. */
+function scriptBinValue(buffer, sectionName, key) {
+  const view = new DataView(buffer);
+  const { HEADER_SIZE, SECTION_STRUCT, ENTRY_STRUCT } = SCRIPT_BIN;
+  const cstr = (offset) => {
+    const bytes = new Uint8Array(buffer, offset, 32);
+    const end = bytes.indexOf(0);
+    return new TextDecoder().decode(bytes.subarray(0, end < 0 ? 32 : end));
+  };
+  const sections = view.getUint32(0, true);
+  for (let i = 0; i < sections; i++) {
+    const sectionOffset = HEADER_SIZE + i * SECTION_STRUCT;
+    if (cstr(sectionOffset) !== sectionName) continue;
+    const entryCount = view.getInt32(sectionOffset + 32, true);
+    const entryTableOffset = view.getInt32(sectionOffset + 36, true) * 4;
+    for (let j = 0; j < entryCount; j++) {
+      const entryOffset = entryTableOffset + j * ENTRY_STRUCT;
+      if (cstr(entryOffset) !== key) continue;
+      const dataOffset = view.getInt32(entryOffset + 32, true) * 4;
+      const pattern = view.getUint32(entryOffset + 36, true);
+      const type = pattern >>> 16, words = pattern & 0xffff;
+      if (type === 1) return view.getUint32(dataOffset, true);
+      if (type === 2) {
+        const bytes = new Uint8Array(buffer, dataOffset, words * 4);
+        const end = bytes.indexOf(0);
+        return new TextDecoder().decode(bytes.subarray(0, end < 0 ? bytes.length : end));
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+/**
+ * Finds script.bin in a region of the card: a header with a plausible section
+ * count whose first section is "product", and whose tables walk cleanly.
+ * Returns { offset, length } or null.
+ */
+function findScriptBin(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const view = new DataView(buffer);
+  const name = new TextEncoder().encode("product\0");
+  for (let offset = 0; offset + 64 <= bytes.length; offset += 4) {
+    if (bytes[offset + 16] !== 0x70) continue; // 'p'
+    let match = true;
+    for (let k = 1; k < name.length; k++) {
+      if (bytes[offset + 16 + k] !== name[k]) { match = false; break; }
+    }
+    if (!match) continue;
+    const sections = view.getUint32(offset, true);
+    if (sections < 1 || sections > SCRIPT_BIN.SECTION_LIMIT) continue;
+    try {
+      const end = Math.min(offset + CONFIG.SCRIPT_BIN_MAX_LENGTH, bytes.length);
+      const length = computeScriptBinLength(buffer.slice(offset, end));
+      return { offset, length };
+    } catch (error) {
+      // not a real one; keep looking
+    }
+  }
+  return null;
+}
+
+/** Parses the Allwinner partition table ("softw411"). Sector numbers are relative to it. */
+function parseSunxiMbr(buffer) {
+  const view = new DataView(buffer);
+  const magic = new TextDecoder().decode(new Uint8Array(buffer, 8, 8));
+  if (magic !== "softw411") return null;
+  const count = view.getUint32(24, true);
+  if (count > 120) return null;
+  const parts = [];
+  for (let i = 0; i < count; i++) {
+    const offset = 32 + i * 128;
+    const nameBytes = new Uint8Array(buffer, offset + 32, 16);
+    const end = nameBytes.indexOf(0);
+    parts.push({
+      name: new TextDecoder().decode(nameBytes.subarray(0, end < 0 ? 16 : end)),
+      start: view.getUint32(offset + 4, true),
+      length: view.getUint32(offset + 12, true)
+    });
+  }
+  return parts;
+}
+
 async function sha256Hex(buffer) {
   if (!(window.crypto && crypto.subtle)) {
     throw new Error("This browser lacks crypto.subtle (needs HTTPS and a modern browser).");
@@ -572,12 +671,16 @@ document.addEventListener("alpine:init", () => {
     downloader: null,
     allowUnsupportedVariant: false,
     panelType: "panel1",
+    k36Boot: null,      // { start, length } of a K36 card's boot partition, in sectors
+    k36RootfsStart: 0,  // first sector of the K36 base image's first partition
 
     get latestImageUrl() {
       if (!this.variant) {
         return ""
       }
-      console.log(this.variant.soc.toLowerCase() + '_' + this.panelType.toLowerCase())
+      if (this.variant.image) {
+        return CONFIG.GOODLUCK_BASE_IMAGE_URLS[this.variant.image] || "";
+      }
       return CONFIG.GOODLUCK_BASE_IMAGE_URLS[this.variant.soc.toLowerCase() + '_' + this.panelType.toLowerCase()];
     },
 
@@ -585,7 +688,11 @@ document.addEventListener("alpine:init", () => {
       if (!this.variant) {
         return "goodluckOS_base_???"
       }
-      return `goodluckOS_base_${this.variant.soc.toLowerCase()}`
+      return `goodluckOS_base_${this.variant.image || this.variant.soc.toLowerCase()}`
+    },
+
+    get isK36() {
+      return this.variant !== null && this.variant.kind === "k36";
     },
 
     /* ---- derived state ---- */
@@ -608,6 +715,7 @@ document.addEventListener("alpine:init", () => {
       this.output = null;
       this.scriptBlob = null;
       this.variant = null;
+      this.k36Boot = null;
 
 
       this.step1Complete = false;
@@ -645,33 +753,154 @@ document.addEventListener("alpine:init", () => {
 
     /* ---- verification ---- */
     async checkStock(file) {
-      const stockEnd = CONFIG.STOCK_END_SECTOR * CONFIG.SECTOR;
-      if (file.size < stockEnd) {
-        this.step1Logs.addLine(`Stock dump is ${file.size} bytes; need at least ${stockEnd}.`, "bad");
+      // GA36-MB cards: script.bin at a fixed offset, identified by its hash.
+      const ga36 = await this.checkGa36Stock(file);
+      if (ga36) return;
+
+      // Everything else: look for script.bin.
+      const scanBytes = Math.min(file.size, CONFIG.K36.SCRIPT_BIN_SCAN_BYTES);
+      const region = await file.slice(0, scanBytes).arrayBuffer();
+      const found = findScriptBin(region);
+      if (!found) {
+        this.step1Logs.addLine(`No script.bin found in the first ${scanBytes >> 20} MiB of the stock dump.`, "bad");
+        this.reportUnknownVariant();
         return;
       }
 
-      const start = CONFIG.SCRIPT_BIN_OFFSET;
-      const region = await file.slice(start, start + CONFIG.SCRIPT_BIN_MAX_LENGTH).arrayBuffer();
+      const bytes = region.slice(found.offset, found.offset + found.length);
+      this.scriptBlob = new Blob([bytes], { type: "application/octet-stream" });
+      this.step1Logs.addLine(`script.bin found at offset ${found.offset}: ${found.length} bytes`, "ok");
+      this.step1Logs.addLine("script.bin SHA-256: " + await sha256Hex(bytes));
 
+      const machine = scriptBinValue(bytes, "product", "machine");
+      const joypad = scriptBinValue(bytes, "joypad", "joypad-name");
+      this.step1Logs.addLine(`machine = "${machine}", joypad-name = "${joypad}"`);
+
+      // Gaminja K36 family: sticks read through the ADS1015 "adc_gamepad"
+      if (joypad !== "adc_gamepad") {
+        this.reportUnknownVariant();
+        return;
+      }
+
+      // The K36 ships with both A23 and A33. "parrot" is Allwinner's sun8iw5 (A33) config.
+      if (machine !== "parrot") {
+        this.variant = {
+          name: `Gaminja K36, not an A33 (machine = "${machine}")`,
+          soc: "A23?",
+          kind: "k36",
+          supported: false,
+          blocked: true
+        };
+        this.step1Logs.addLine("Unsupported variant: " + this.variant.name, "bad");
+        this.step1Logs.addLine("This looks like a K36 with an A23. goodluckOS only supports the A33 K36 for now; its build won't run on an A23.", "bad");
+        return;
+      }
+
+      const boot = await this.findK36BootPartition(file, bytes);
+      if (!boot) {
+        this.variant = { name: "Gaminja K36 A33", soc: "A33", kind: "k36", supported: false, blocked: true };
+        this.step1Logs.addLine("This card's boot layout isn't one goodluckOS knows how to replace, so no image can be built for it.", "bad");
+        return;
+      }
+
+      this.k36Boot = boot;
+      this.variant = {
+        name: "Gaminja K36 A33 (experimental)",
+        soc: "A33",
+        kind: "k36",
+        image: "gaminja_k36",
+        supported: true
+      };
+      this.step1Complete = true;
+      this.step1Logs.addLine("Approved variant: " + this.variant.name, "ok");
+      this.step1Logs.addLine("Variant SoC: A33", "ok");
+      this.step1Logs.addLine("K36 support is experimental and not yet confirmed on hardware. See issue #152.", "bad");
+      this.step1Logs.addLine("goodluckOS replaces the system on your SD card. The K36's stock system lives on its stock SD card (the onboard flash only holds an early bootloader, and without a card the console just shows \"no TF card\"), so keep the stock card, or a full backup of it, to be able to go back.", "bad");
+    },
+
+    /** Finds the boot partition the stock U-Boot loads uImage from, and checks the rest of the layout. */
+    async findK36BootPartition(file, scriptBin) {
+      const { SECTOR } = CONFIG;
+      const logicalStart = scriptBinValue(scriptBin, "card_boot", "logical_start") || CONFIG.K36.DEFAULT_LOGICAL_START;
+      const table = await file.slice(logicalStart * SECTOR, (logicalStart + 32) * SECTOR).arrayBuffer();
+      const parts = parseSunxiMbr(table);
+      if (!parts) {
+        this.step1Logs.addLine(`No Allwinner partition table at sector ${logicalStart}.`, "bad");
+        return null;
+      }
+      const find = (name) => {
+        const part = parts.find(p => p.name === name);
+        return part ? { start: logicalStart + part.start, length: part.length } : null;
+      };
+      const boot = find("boot"), env = find("env");
+      if (!boot || !env) {
+        this.step1Logs.addLine("The Allwinner partition table has no boot or env partition.", "bad");
+        return null;
+      }
+      this.step1Logs.addLine(`boot partition: sector ${boot.start}, ${boot.length} sectors; env: sector ${env.start}`, "ok");
+
+      // Everything the stock U-Boot needs must lie before the boot partition,
+      // since the stock card is only copied up to there.
+      for (const part of parts) {
+        const start = logicalStart + part.start;
+        if (part.name !== "boot" && start < boot.start && start + part.length > boot.start) {
+          this.step1Logs.addLine(`Partition ${part.name} overlaps the boot partition.`, "bad");
+          return null;
+        }
+      }
+      if (env.start + env.length > boot.start) {
+        this.step1Logs.addLine("The env partition comes after the boot partition.", "bad");
+        return null;
+      }
+      if (boot.length < CONFIG.K36.BASE_BOOT_SECTORS) {
+        this.step1Logs.addLine(`The boot partition is smaller than goodluckOS's (${CONFIG.K36.BASE_BOOT_SECTORS} sectors).`, "bad");
+        return null;
+      }
+      if (file.size < boot.start * SECTOR) {
+        this.step1Logs.addLine(`Stock dump is ${file.size} bytes; need at least ${boot.start * SECTOR}.`, "bad");
+        return null;
+      }
+
+      // The stock U-Boot must load uImage from that partition
+      const envText = new TextDecoder("latin1").decode(
+        await file.slice(env.start * SECTOR, (env.start + env.length) * SECTOR).arrayBuffer());
+      const bootNormal = envText.split("\0").find(line => line.startsWith("boot_normal="));
+      if (!bootNormal || !bootNormal.includes("uImage") || !bootNormal.includes("bootm")) {
+        this.step1Logs.addLine("The stock U-Boot environment doesn't load a uImage from the boot partition.", "bad");
+        return null;
+      }
+      this.step1Logs.addLine(bootNormal);
+      return boot;
+    },
+
+    /** Returns true if this is a GA36-MB card (the hash at the fixed offset is known). */
+    async checkGa36Stock(file) {
+      const start = CONFIG.GA36MB.SCRIPT_BIN_OFFSET;
+      if (file.size < start + CONFIG.SCRIPT_BIN_MAX_LENGTH) return false;
+      const region = await file.slice(start, start + CONFIG.SCRIPT_BIN_MAX_LENGTH).arrayBuffer();
       let length;
       try {
         length = computeScriptBinLength(region);
-        this.step1Logs.addLine(`script.bin parsed: ${length} bytes`, "ok");
       } catch (error) {
-        length = region.byteLength;
-        this.step1Logs.addLine(`script.bin parse failed (${error.message}); hashing raw region instead`, "bad");
+        return false;
       }
-
       const bytes = region.slice(0, length);
-      this.scriptBlob = new Blob([bytes], { type: "application/octet-stream" });
-
       const hash = await sha256Hex(bytes);
+      const match = CONFIG.KNOWN_HASHES[hash];
+      if (!match) return false;
+
+      this.step1Logs.addLine(`script.bin parsed: ${length} bytes`, "ok");
+      this.scriptBlob = new Blob([bytes], { type: "application/octet-stream" });
       this.step1Logs.addLine("script.bin SHA-256: " + hash);
 
-      const match = CONFIG.KNOWN_HASHES[hash];
-      if (match) {
-        this.variant = match;
+      const stockEnd = CONFIG.GA36MB.STOCK_END_SECTOR * CONFIG.SECTOR;
+      if (file.size < stockEnd) {
+        this.step1Logs.addLine(`Stock dump is ${file.size} bytes; need at least ${stockEnd}.`, "bad");
+        return true;
+      }
+
+      this.variant = match;
+      {
         if (match.supported) {
           this.step1Complete = true;
           this.step1Logs.addLine("Approved variant: " + match.name, "ok");
@@ -685,7 +914,12 @@ document.addEventListener("alpine:init", () => {
           this.step1Logs.addLine("Your device is recognized, but not yet supported by goodluckOS.", "bad");
           this.step1Logs.addLine("If you're feeling up to it, I'm looking to buy or loan A23-based GA36-MB devices from people like you! Send me an email or open an issue on github and we'll set something up.", "ok");
         }
-      } else {
+      }
+      return true;
+    },
+
+    reportUnknownVariant() {
+      {
         this.step1Logs.addLine("------------------------", "bad");
         this.step1Logs.addLine("Unknown Hardware Variant", "bad");
         this.step1Logs.addLine("------------------------", "bad");
@@ -696,7 +930,12 @@ document.addEventListener("alpine:init", () => {
     },
 
     async checkBase(file) {
-      const kernelOffset = CONFIG.STOCK_END_SECTOR * CONFIG.SECTOR;
+      if (this.isK36) {
+        await this.checkK36Base(file);
+        return;
+      }
+      const stockEndSector = CONFIG.GA36MB.STOCK_END_SECTOR;
+      const kernelOffset = stockEndSector * CONFIG.SECTOR;
       if (file.size <= kernelOffset) {
         this.step2Logs.addLine(`ERROR: Provided file is too small to be a valid goodluckOS base image.`, "bad");
         return;
@@ -704,12 +943,40 @@ document.addEventListener("alpine:init", () => {
       const header = await file.slice(kernelOffset, kernelOffset + 8).arrayBuffer();
       const magic = new TextDecoder().decode(header);
       if (magic !== "ANDROID!") {
-        this.step2Logs.addLine(`ERROR: The provided file is not a goodluckOS base image because no ANDROID! boot image header was found at sector ${CONFIG.STOCK_END_SECTOR}.`, "bad");
+        this.step2Logs.addLine(`ERROR: The provided file is not a goodluckOS base image because no ANDROID! boot image header was found at sector ${stockEndSector}.`, "bad");
         return;
       }
       this.step2Complete = true;
       this.step2Logs.addLine(`${file.name} OK (${(file.size / 1048576).toFixed(0)} MiB, boot image header found)`, "ok");
 
+      this.build();
+    },
+
+    /** The K36 base image keeps its boot FAT at BASE_BOOT_SECTOR, and its rootfs where its MBR says. */
+    async checkK36Base(file) {
+      const { SECTOR } = CONFIG;
+      const { BASE_BOOT_SECTOR, BASE_BOOT_SECTORS } = CONFIG.K36;
+      const bootOffset = BASE_BOOT_SECTOR * SECTOR;
+      if (file.size <= bootOffset + BASE_BOOT_SECTORS * SECTOR) {
+        this.step2Logs.addLine(`ERROR: Provided file is too small to be a valid goodluckOS base image.`, "bad");
+        return;
+      }
+      // A FAT12 boot sector: "FAT12   " at byte 54
+      const header = await file.slice(bootOffset, bootOffset + 62).arrayBuffer();
+      const fsType = new TextDecoder().decode(new Uint8Array(header, 54, 8));
+      if (fsType !== "FAT12   ") {
+        this.step2Logs.addLine(`ERROR: The provided file is not a goodluckOS base image for the K36 because no boot partition was found at sector ${BASE_BOOT_SECTOR}.`, "bad");
+        return;
+      }
+      const mbr = new DataView(await file.slice(0, SECTOR).arrayBuffer());
+      const rootfsStart = mbr.getUint32(446 + 8, true); // partition 1's first sector
+      if (this.k36Boot.start + BASE_BOOT_SECTORS > rootfsStart) {
+        this.step2Logs.addLine(`ERROR: This card's boot partition (sector ${this.k36Boot.start}) runs into goodluckOS's first partition (sector ${rootfsStart}).`, "bad");
+        return;
+      }
+      this.k36RootfsStart = rootfsStart;
+      this.step2Complete = true;
+      this.step2Logs.addLine(`${file.name} OK (${(file.size / 1048576).toFixed(0)} MiB, boot partition found)`, "ok");
       this.build();
     },
 
@@ -724,19 +991,38 @@ document.addEventListener("alpine:init", () => {
     },
 
     build() {
-      const { SECTOR, STOCK_END_SECTOR } = CONFIG;
-      const stockEnd = STOCK_END_SECTOR * SECTOR;
-
+      const { SECTOR } = CONFIG;
       let startSector = SECTOR;
       this.step2Logs.addLine(`[Build] Building image...`, "");
 
-
-      // Layout: [goodluck sector 0][stock sectors 1..N-1][goodluck from sector N onward]
-      const image = new Blob([
-        this.baseFile.slice(0, startSector),
-        this.stockFile.slice(startSector, stockEnd),
-        this.baseFile.slice(stockEnd)
-      ], { type: "application/octet-stream" });
+      let image;
+      if (this.isK36) {
+        // Layout: [goodluck sector 0][stock sectors 1..B-1][goodluck boot FAT at B]
+        //         [zeros up to goodluck's first partition][goodluck from there on]
+        // where B is where this card's stock U-Boot looks for the boot partition.
+        const { BASE_BOOT_SECTOR, BASE_BOOT_SECTORS } = CONFIG.K36;
+        const bootStart = this.k36Boot.start;
+        const zeroSectors = this.k36RootfsStart - bootStart - BASE_BOOT_SECTORS;
+        const zeros = new Uint8Array(SECTOR * 2048); // 1 MiB, reused
+        const parts = [
+          this.baseFile.slice(0, startSector),
+          this.stockFile.slice(startSector, bootStart * SECTOR),
+          this.baseFile.slice(BASE_BOOT_SECTOR * SECTOR, (BASE_BOOT_SECTOR + BASE_BOOT_SECTORS) * SECTOR)
+        ];
+        for (let left = zeroSectors * SECTOR; left > 0; left -= zeros.length) {
+          parts.push(left >= zeros.length ? zeros : zeros.subarray(0, left));
+        }
+        parts.push(this.baseFile.slice(this.k36RootfsStart * SECTOR));
+        image = new Blob(parts, { type: "application/octet-stream" });
+      } else {
+        const stockEnd = CONFIG.GA36MB.STOCK_END_SECTOR * SECTOR;
+        // Layout: [goodluck sector 0][stock sectors 1..N-1][goodluck from sector N onward]
+        image = new Blob([
+          this.baseFile.slice(0, startSector),
+          this.stockFile.slice(startSector, stockEnd),
+          this.baseFile.slice(stockEnd)
+        ], { type: "application/octet-stream" });
+      }
 
       if (image.size !== this.baseFile.size) {
         this.step2Logs.addLine(`[Build] Size mismatch (${image.size} vs ${this.baseFile.size}); aborting.`, "bad");

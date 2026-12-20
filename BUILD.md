@@ -55,6 +55,34 @@ Enter the `image` directory and run `build.sh`.
 
 This image can now be flashed directly onto an SD Card and used in TF slot 1 to boot goodluckOS.
 
+## Gaminja K36 (experimental)
+The Gaminja K36 (a "fake R36S" sold with a Batocera-style system) is built as the `gaminja_k36` variant. Only the A33 K36 is supported. Some K36 units have an A23 instead (their script.bin has `machine` other than `parrot`), and the A33 build won't run on those.
+
+> [!IMPORTANT]
+> The K36's stock system lives on its stock SD card. The onboard flash only holds an early bootloader: with no card in, the console shows "no TF card" and shuts down. Flashing goodluckOS replaces the system on the card, so keep the stock card, or a full backup of it, to be able to go back.
+
+The K36's card layout differs from the GA36-MB's, and from one K36 unit to the next:
+- script.bin isn't at a fixed offset (seen at 20439040, 20488192 and 20504576). The Firmware Builder searches the first 32 MiB of the dump for it.
+- The stock U-Boot loads `uImage` and `uInitrd` from the `boot` partition of the Allwinner (`softw411`) partition table. That table sits at script.bin's `[card_boot] logical_start` (sector 40960 on the units seen so far). On the units seen so far, `boot` is an 8 MiB FAT at sector 50688, but the Firmware Builder reads its position from each card.
+- The stock card supplies every sector before the `boot` partition. That covers boot0, U-Boot, script.bin, the partition table, `boot-res` and `env`.
+
+The kernel build makes `kernel/out/uImage_gaminja_k36` and `kernel/out/uInitrd_gaminja_k36` (an empty ramdisk: the stock `bootm` refuses to boot without one). The image build puts both into a 16384-sector FAT at sector 50688 of `goodluck_base_gaminja_k36.img`.
+
+To make a flashable image by hand from a full dump of the stock card (`stock.img`), for a card whose `boot` partition is at sector 50688:
+```
+cp goodluck_base_gaminja_k36.img goodluckOS-gaminja.img
+dd if=stock.img of=goodluckOS-gaminja.img bs=512 skip=1 seek=1 count=50687 conv=notrunc
+```
+
+To swap only the kernel on a card that already has goodluckOS for the K36, mount the 8 MiB FAT at the `boot` partition's sector and replace `uImage`.
+
+The port labelled DC is the USB device port: serial console, MTP, USB networking, and FEL. The port labelled OTG is a USB host port.
+
+### Debugging boot on the K36
+The USB serial console (`/dev/ttyACM*`) is provided by goodluckOS's kernel, so it only appears once Linux is running. If the kernel never starts, the DC port shows nothing, and a black screen gives no clue where boot stopped.
+
+For output from earlier in boot, use the hardware UART. script.bin puts the debug UART on `uart0`, pins PB00 (TX) and PB01 (RX), at 115200 baud. The logic level is probably 3.0 V, the I/O rail (`dcdc1_vol = 3000`). boot0 and the stock U-Boot print there. The goodluckOS device tree also makes it the kernel console (`stdout-path`), so the kernel log shows up once the serial driver has loaded. For messages from before that, add `earlycon=uart,mmio32,0x01c28000` to `CONFIG_CMDLINE` in `kernel/Dockerfile`. The UART pads haven't been found on the board yet.
+
 ## Dumping your MicroSD Card
 To build a complete, flashable goodluckOS image, you must provide the first 128mb of data from the original microSD card that came with the GA36-MB.
 A complete 64gb dump of the sd card can be found online, or you can dump just the part we need yourself:
