@@ -55,7 +55,7 @@ Hotkeys are quick button-combos that you can press from anywhere to perform some
 goodluckOS gives you a direct line into the operating system from your desktop PC so you can edit system files, monitor processes, debug configurations, etc.
 
 To use it:
-1. Plug your console into a Linux PC with a usb cable via the OTG port.
+1. Plug your console into a Linux PC with a usb cable via the OTG port. On the Gaminja K36, use the DC port instead: its OTG port is a host port, for flash drives and other USB devices.
 2. Open a terminal and run `sudo screen /dev/ttyACM* 115200`
 3. When prompted, enter the credentials (username: `root`, password: `root`)
 
@@ -70,7 +70,7 @@ To give the console internet, share the PC's connection with the console's adapt
 - Windows: the Sharing tab of the adapter that has the internet (Control Panel -> Network Connections).
 - macOS: System Settings -> General -> Sharing -> Internet Sharing. A Mac only sets up a new adapter while its screen is unlocked.
 - Linux: "Shared to other computers" in the IPv4 settings of the console's connection (NetworkManager).
-- Android 11 or newer: Ethernet tethering, with the console on the phone's OTG adapter and an A-to-C cable.
+- Android 11 or newer: Ethernet tethering, with the console on the phone's OTG adapter and an A-to-C cable (into the console's DC port on the Gaminja K36).
 
 The console then also gets an address from the PC or phone, shown in System Settings, and `192.168.36.1` keeps working.
 

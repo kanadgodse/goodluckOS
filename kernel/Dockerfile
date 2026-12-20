@@ -127,6 +127,7 @@ RUN ./scripts/config --enable CONFIG_ARM_APPENDED_DTB && \
     ./scripts/config --enable CONFIG_CGROUPS && \
     ./scripts/config --enable CONFIG_EXFAT_FS && \
     ./scripts/config --enable CONFIG_VFAT_FS && \
+    ./scripts/config --enable CONFIG_USB_STORAGE && \
     ./scripts/config --enable CONFIG_NLS && \
     ./scripts/config --enable CONFIG_NLS_UTF8 && \
     ./scripts/config --set-str CONFIG_EXFAT_DEFAULT_IOCHARSET "utf8" && \
