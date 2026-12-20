@@ -1,0 +1,439 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Gaminja K36 ("fake R36S" sold with Batocera), Allwinner A33.
+ *
+ * Everything here comes from the stock script.bin (machine = parrot) and the
+ * stock Linux 3.4.39 kernel on the card. The fex values each setting comes
+ * from are noted next to it.
+ *
+ * This board shares the SoC and PMIC with the GA36-MB, but little else:
+ *   - Panel: NV3051-based 640x480 MIPI-DSI, 4 lanes (GA36-MB: 2 lanes)
+ *   - Buttons: different GPIOs, no FN on PE1
+ *   - Sticks: TI ADS1015 I2C ADC on TWI0 @ 0x48 (GA36-MB: MCU on UART1)
+ *   - USB: the "DC" port is USB0 (device only), the "OTG" port is the
+ *     EHCI host with VBUS on PH8
+ * so it doesn't include ga36mb.dtsi.
+ */
+
+/dts-v1/;
+#include "sun8i-a33.dtsi"
+
+#include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/leds/common.h>
+
+/ {
+	model = "Gaminja K36 A33";
+	compatible = "gaminja,k36", "allwinner,sun8i-a33";
+
+	aliases {
+		serial0 = &uart0;
+		mmc0 = &mmc0;	/* TF card: root is mmcblk0p1, as on the GA36-MB */
+		mmc1 = &mmc1;
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";	/* fex [uart0], PB0/PB1 */
+	};
+
+	/* Fallback only: the stock U-Boot passes ATAG_MEM, which replaces this */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x40000000 0x20000000>;
+	};
+
+	backlight: backlight {
+		compatible = "pwm-backlight";
+		pwms = <&pwm 0 20000 0>;	/* lcd_pwm_ch = 0, lcd_pwm_freq = 50000 Hz, lcd_pwm_pol = 0 */
+		brightness-levels = <0 10 20 30 40 50 60 70 80 90 100>;
+		default-brightness-level = <5>;	/* lcd0_backlight = 50 */
+	};
+
+	bat: battery {
+		compatible = "simple-battery";
+		charge-full-design-microamp-hours = <3368000>;	/* pmu_battery_cap = 3368 */
+		factory-internal-resistance-micro-ohms = <114000>;	/* pmu_battery_rdc = 114 */
+		voltage-max-design-microvolt = <4200000>;	/* pmu_init_chgvol = 4200 */
+		voltage-min-design-microvolt = <3300000>;
+	};
+
+	/* [usbc1] usb_drv_vbus_gpio = PH8: VBUS for the host ("OTG") port */
+	reg_usb1_vbus: usb1-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "usb1-vbus";
+		regulator-min-microvolt = <5000000>;
+		regulator-max-microvolt = <5000000>;
+		enable-active-high;
+		gpio = <&pio 7 8 GPIO_ACTIVE_HIGH>;
+	};
+
+	speaker_amp: audio-amplifier {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&pio 7 9 GPIO_ACTIVE_HIGH>;	/* audio_pa_ctrl = PH9 */
+		sound-name-prefix = "Speaker Amp";
+	};
+
+	/*
+	 * The names match the GA36-MB's so the same rootfs scripts drive them
+	 * (toggle-screen.sh and S01resize-home use blue:status).
+	 */
+	leds {
+		compatible = "gpio-leds";
+
+		led-blue {
+			function = LED_FUNCTION_STATUS;
+			color = <LED_COLOR_ID_BLUE>;
+			gpios = <&pio 4 14 GPIO_ACTIVE_HIGH>;	/* [bat_leds] work_led = PE14 */
+			default-state = "off";
+		};
+
+		led-red {
+			function = LED_FUNCTION_INDICATOR;
+			color = <LED_COLOR_ID_RED>;
+			gpios = <&r_pio 0 2 GPIO_ACTIVE_HIGH>;	/* [bat_leds] bat_led = PL2 */
+			default-state = "off";
+		};
+	};
+
+	/* [gpiokey_para] key0/key1. The rest of the keys are in the gamepad below. */
+	volume-keys {
+		compatible = "gpio-keys-polled";
+		poll-interval = <20>;
+
+		key-volume-up {
+			label = "Volume Up";
+			linux,code = <KEY_VOLUMEUP>;
+			gpios = <&pio 7 4 GPIO_ACTIVE_LOW>;	/* PH4 */
+		};
+
+		key-volume-down {
+			label = "Volume Down";
+			linux,code = <KEY_VOLUMEDOWN>;
+			gpios = <&pio 7 5 GPIO_ACTIVE_LOW>;	/* PH5 */
+		};
+	};
+
+	/*
+	 * One input device for buttons and sticks, which looks to userspace
+	 * exactly like the GA36-MB's (same name, keys and axis ranges), so the
+	 * rootfs's SDL, RetroArch and udev configs apply unchanged.
+	 *
+	 * Button positions follow the GA36-MB's codes: btn-a is the right face
+	 * button, btn-b the bottom one, btn-x the left one, btn-y the top one.
+	 * The stock fex uses positional codes (BTN_EAST = 305 on PG7,
+	 * BTN_SOUTH = 304 on PG8, BTN_WEST = 308 on PG9, BTN_NORTH = 307 on PG10).
+	 */
+	gamepad {
+		compatible = "gaminja,k36-gamepad";
+
+		dpad-up-gpios = <&pio 1 2 GPIO_ACTIVE_LOW>;	/* PB2, code 544 */
+		dpad-down-gpios = <&pio 1 6 GPIO_ACTIVE_LOW>;	/* PB6, code 545 */
+		dpad-left-gpios = <&pio 1 3 GPIO_ACTIVE_LOW>;	/* PB3, code 546 */
+		dpad-right-gpios = <&pio 1 7 GPIO_ACTIVE_LOW>;	/* PB7, code 547 */
+		btn-a-gpios = <&pio 6 7 GPIO_ACTIVE_LOW>;	/* PG7 */
+		btn-b-gpios = <&pio 6 8 GPIO_ACTIVE_LOW>;	/* PG8 */
+		btn-x-gpios = <&pio 6 9 GPIO_ACTIVE_LOW>;	/* PG9 */
+		btn-y-gpios = <&pio 6 10 GPIO_ACTIVE_LOW>;	/* PG10 */
+		btn-lb-gpios = <&r_pio 0 9 GPIO_ACTIVE_LOW>;	/* PL9, code 310 */
+		btn-rb-gpios = <&r_pio 0 11 GPIO_ACTIVE_LOW>;	/* PL11, code 311 */
+		btn-lt-gpios = <&r_pio 0 8 GPIO_ACTIVE_LOW>;	/* PL8, code 312 */
+		btn-rt-gpios = <&r_pio 0 10 GPIO_ACTIVE_LOW>;	/* PL10, code 313 */
+		btn-select-gpios = <&pio 6 12 GPIO_ACTIVE_LOW>;	/* PG12, code 314 */
+		btn-start-gpios = <&pio 6 11 GPIO_ACTIVE_LOW>;	/* PG11, code 315 */
+		btn-thumbl-gpios = <&r_pio 0 4 GPIO_ACTIVE_LOW>;	/* PL4, code 317 */
+		btn-thumbr-gpios = <&r_pio 0 3 GPIO_ACTIVE_LOW>;	/* PL3, code 318 */
+		btn-fn-gpios = <&pio 6 13 GPIO_ACTIVE_LOW>;	/* PG13, code 704 */
+
+		/* [joypad] amux-channel-mapping = "6 7 5 4": ADS1015 AIN2, AIN3, AIN1, AIN0 */
+		io-channels = <&stick_adc 6>, <&stick_adc 7>, <&stick_adc 5>, <&stick_adc 4>;
+		io-channel-names = "x", "y", "rx", "ry";
+		invert-x;	/* invert-absx = 1 */
+		invert-y;	/* invert-absy = 1 */
+	};
+};
+
+&i2c0 {
+	status = "okay";	/* [twi0], PH2/PH3 */
+
+	/* Found by the stock ads1015 driver: address list {0x48}, adapter 0 only */
+	stick_adc: adc@48 {
+		compatible = "ti,ads1015";
+		reg = <0x48>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#io-channel-cells = <1>;
+
+		/*
+		 * +/-4.096 V full scale: the stick rail isn't known, and this
+		 * can't clip at 3.0 V. 3300 SPS keeps four reads per poll short.
+		 */
+		channel@4 { reg = <4>; ti,gain = <1>; ti,datarate = <6>; };
+		channel@5 { reg = <5>; ti,gain = <1>; ti,datarate = <6>; };
+		channel@6 { reg = <6>; ti,gain = <1>; ti,datarate = <6>; };
+		channel@7 { reg = <7>; ti,gain = <1>; ti,datarate = <6>; };
+	};
+};
+
+&pio {
+	vcc-pb-supply = <&reg_dcdc1>;
+	vcc-pf-supply = <&reg_dcdc1>;
+	vcc-pg-supply = <&reg_dcdc1>;
+	vcc-ph-supply = <&reg_dcdc1>;
+
+	uart0_pb_pins: uart0-pb-pins {
+		pins = "PB0", "PB1";
+		function = "uart0";
+	};
+};
+
+&uart0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&uart0_pb_pins>;
+	status = "okay";
+};
+
+&pwm {
+	pinctrl-names = "default";
+	pinctrl-0 = <&pwm0_pin>;	/* [pwm0_para] PH0 */
+	status = "okay";
+};
+
+&de {
+	status = "okay";
+};
+
+&tcon0 {
+	status = "okay";
+};
+
+&dphy {
+	status = "okay";
+	vcc-supply = <&reg_dldo3>;
+};
+
+&dsi {
+	status = "okay";
+	vcc-dsi-supply = <&reg_dldo3>;
+
+	panel@0 {
+		/*
+		 * NV3051 controller ([lcd0_para] lcd_driver_name = "nv3051"). It is
+		 * driven by the same driver as the GA36-MB panels, which are
+		 * NV3051-family too (same FF 30 52 page unlock); panel-id 3 selects
+		 * this board's init sequence, timings and lane count.
+		 */
+		compatible = "boe,jd9366";
+		reg = <0>;
+		panel-id = <3>;
+		power-supply = <&reg_dc1sw>;	/* lcd_power = axp22_dc1sw */
+		reset-gpios = <&pio 7 7 GPIO_ACTIVE_LOW>;	/* lcd_gpio_0 = PH7 */
+		backlight = <&backlight>;
+	};
+};
+
+&mmc0 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mmc0_pins>;
+	vmmc-supply = <&reg_dcdc1>;
+	bus-width = <4>;
+	cd-gpios = <&pio 1 4 GPIO_ACTIVE_LOW>;	/* sdc_det = PB4 */
+	status = "okay";
+};
+
+/* [mmc1_para] is enabled in the fex. It may only be a pad on boards without a second slot. */
+&mmc1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&mmc1_pg_pins>;
+	vmmc-supply = <&reg_dcdc1>;
+	bus-width = <4>;
+	cd-gpios = <&pio 6 6 GPIO_ACTIVE_LOW>;	/* sdc_det = PG6 */
+	status = "okay";
+};
+
+&codec {
+	status = "okay";
+};
+
+&codec_analog {
+	status = "okay";
+};
+
+&dai {
+	status = "okay";
+};
+
+/* Same codec wiring as the GA36-MB A33, and the same card name for the rootfs's ALSA state */
+&sound {
+	status = "okay";
+	simple-audio-card,name = "GA36mbAudio";
+	simple-audio-card,aux-devs = <&codec_analog>, <&speaker_amp>;
+	simple-audio-card,widgets =
+		"Speaker", "Speaker",
+		"Headphone", "Headphone Jack";
+	simple-audio-card,pin-switches = "Speaker";
+	simple-audio-card,routing =
+		"Left DAC", "DACL",
+		"Right DAC", "DACR",
+		"Speaker Amp INL", "HP",
+		"Speaker Amp INR", "HP",
+		"Speaker", "Speaker Amp OUTL",
+		"Speaker", "Speaker Amp OUTR",
+		"Headphone Jack", "HP",
+		"Headphone Jack", "HPCOM";	/* headphone_direct_used = 1 */
+};
+
+&cpu0 {
+	cpu-supply = <&reg_dcdc3>;
+	#cooling-cells = <2>;
+};
+
+/* Same ceiling as the GA36-MB A33 (boot_clock = 1008, [dvfs_table] allows more) */
+&cpu0_opp_table {
+	opp-1104000000 {
+		opp-hz = /bits/ 64 <1104000000>;
+		opp-microvolt = <1320000>;
+		clock-latency-ns = <244144>;
+	};
+	opp-1200000000 {
+		opp-hz = /bits/ 64 <1200000000>;
+		opp-microvolt = <1320000>;
+		clock-latency-ns = <244144>;
+	};
+};
+
+&ths {
+	status = "okay";
+};
+
+&r_rsb_pins {
+	bias-pull-up;
+};
+
+&r_rsb {
+	status = "okay";
+
+	axp22x: pmic@3a3 {
+		compatible = "x-powers,axp223";
+		reg = <0x3a3>;
+		x-powers,system-power-controller;
+		x-powers,drive-vbus-en;
+		interrupt-parent = <&r_intc>;
+		interrupts = <GIC_SPI 32 IRQ_TYPE_LEVEL_LOW>;
+	};
+};
+
+#include "axp223.dtsi"
+
+&battery_power_supply {
+	status = "okay";
+	monitored-battery = <&bat>;
+};
+
+&usb_power_supply {
+	status = "okay";
+};
+
+/* Voltages from [power_sply] */
+&reg_dcdc1 {
+	regulator-always-on;
+	regulator-min-microvolt = <3000000>;
+	regulator-max-microvolt = <3000000>;
+	regulator-name = "vcc-io";
+};
+
+&reg_dcdc2 {
+	regulator-always-on;
+	regulator-min-microvolt = <1100000>;
+	regulator-max-microvolt = <1100000>;
+	regulator-name = "vdd-sys";
+};
+
+&reg_dcdc3 {
+	regulator-always-on;
+	regulator-min-microvolt = <1040000>;
+	regulator-max-microvolt = <1320000>;
+	regulator-name = "vdd-cpu";
+};
+
+&reg_dcdc5 {
+	regulator-always-on;
+	regulator-min-microvolt = <1500000>;
+	regulator-max-microvolt = <1500000>;
+	regulator-name = "vcc-dram";
+};
+
+&reg_dc5ldo {
+	regulator-always-on;
+	regulator-name = "vdd-cpus";
+};
+
+&reg_aldo1 {
+	regulator-always-on;
+	regulator-name = "vcc-aldo1";
+};
+
+&reg_aldo2 {
+	regulator-always-on;
+	regulator-min-microvolt = <2500000>;
+	regulator-max-microvolt = <2500000>;
+	regulator-name = "vcc-aldo2";
+};
+
+&reg_aldo3 {
+	regulator-always-on;
+	regulator-min-microvolt = <3000000>;
+	regulator-max-microvolt = <3000000>;
+	regulator-name = "vcc-aldo3";
+};
+
+/* dldo2 = 3000 has no named user in the fex; kept on as stock has it */
+&reg_dldo2 {
+	regulator-always-on;
+	regulator-min-microvolt = <3000000>;
+	regulator-max-microvolt = <3000000>;
+	regulator-name = "vcc-dldo2";
+};
+
+&reg_dldo3 {
+	regulator-min-microvolt = <2800000>;	/* dldo3_vol = 2800 */
+	regulator-max-microvolt = <2800000>;
+	regulator-name = "vcc-dsi";
+};
+
+/* lcd_power1 = axp22_eldo2, eldo2_vol = 1800: the panel's logic supply */
+&reg_eldo2 {
+	regulator-always-on;
+	regulator-min-microvolt = <1800000>;
+	regulator-max-microvolt = <1800000>;
+	regulator-name = "vcc-lcd-io";
+};
+
+&reg_dc1sw {
+	regulator-boot-on;
+	regulator-name = "vcc-lcd";	/* lcd_power = axp22_dc1sw */
+};
+
+&reg_drivevbus {
+	regulator-name = "usb0-vbus";
+	status = "okay";
+};
+
+/* [usbc0] usb_port_type = 0: the DC port is device only, no ID pin */
+&usb_otg {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+&usbphy {
+	usb0_vbus_power-supply = <&usb_power_supply>;
+	usb1_vbus-supply = <&reg_usb1_vbus>;
+	status = "okay";
+};
+
+&ehci0 {
+	status = "okay";
+};
+
+&ohci0 {
+	status = "okay";
+};
