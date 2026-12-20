@@ -72,7 +72,14 @@ static const struct drm_display_mode default_mode = {
 
 /* Gaminja K36 (panel-id 3). Values from its script.bin [lcd0_para]. */
 static const struct drm_display_mode gaminja_k36_mode = {
-    .clock = 24000,                 /* lcd_dclk_freq * 1000 */
+    /*
+     * lcd_dclk_freq is 24 MHz, but the stock bootloader runs PLL-MIPI at
+     * 148.5 MHz (pll-video 297 MHz / 2), which is 24.75 MHz with 4 lanes at
+     * 24 bpp. Asking for that exact rate lets Linux pick the same divider.
+     * With 24 MHz it set PLL-MIPI to N=16 K=4 M=13 of 297 MHz (~1.46 GHz)
+     * and the TCON never produced a frame.
+     */
+    .clock = 24750,
 
     .hdisplay = 640,                /* lcd_x */
     .hsync_start = 640 + 80,        /* lcd_ht - lcd_x - lcd_hbp */
@@ -788,7 +795,16 @@ static int jd9366_probe(struct mipi_dsi_device *dsi)
 
 	dsi->lanes = ctx->panel_id == 3 ? 4 : 2;	/* Gaminja: lcd_dsi_lane = 4 */
 	dsi->format = MIPI_DSI_FMT_RGB888;
-	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST | MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS;
+	if (ctx->panel_id == 3) {
+		/*
+		 * Gaminja K36: non-burst video without EoT packets, as in the stock
+		 * config (lcd_dsi_if = 0; burst is 2) and lcd_dsi_eotp = 0.
+		 */
+		dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_SYNC_PULSE |
+				  MIPI_DSI_MODE_LPM | MIPI_DSI_MODE_NO_EOT_PACKET;
+	} else {
+		dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST | MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS;
+	}
 
 	ctx->panel.prepare_prev_first = true;
 
