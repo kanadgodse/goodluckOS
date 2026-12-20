@@ -4,7 +4,7 @@ FROM debian:bookworm-slim AS kernel_builder
 RUN apt-get update && apt-get install -y \
     build-essential gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf \
     bc bison flex libssl-dev make libc6-dev libncurses5-dev \
-    git wget cpio kmod rsync device-tree-compiler mkbootimg \
+    git wget cpio kmod rsync device-tree-compiler mkbootimg u-boot-tools \
     && rm -rf /var/lib/apt/lists/*
 
 ENV ARCH=arm
@@ -161,13 +161,27 @@ config GA36MB_GAMEPAD\n\
 \t  Say Y here to enable support for the GA36-MB Gamepad.\n\
 ' drivers/input/joystick/Kconfig
 
+# Gaminja K36 gamepad driver (GPIO buttons + ADS1015 sticks)
+COPY drivers/gaminja-gamepad.c drivers/input/joystick/gaminja-gamepad.c
+RUN echo 'obj-$(CONFIG_GAMINJA_K36_GAMEPAD) += gaminja-gamepad.o' >> drivers/input/joystick/Makefile
+RUN sed -i '/^endif/i \
+config GAMINJA_K36_GAMEPAD\n\
+\ttristate "Gaminja K36 gamepad"\n\
+\tdepends on IIO \&\& GPIOLIB\n\
+\thelp\n\
+\t  Say Y here to enable support for the Gaminja K36 gamepad.\n\
+' drivers/input/joystick/Kconfig
+
 COPY dts/ arch/arm/boot/dts/allwinner/
 # COPY dts/sun8i-a33-ga36mb.dts arch/arm/boot/dts/allwinner/
 # COPY dts/sun8i-a23-ga36mb.dts arch/arm/boot/dts/allwinner/
-RUN echo 'dtb-$(CONFIG_MACH_SUN8I) += ga36mb-a23-panel1.dtb ga36mb-a23-panel2.dtb ga36mb-a33-panel1.dtb ga36mb-a33-panel2.dtb\n' >> arch/arm/boot/dts/allwinner/Makefile
+RUN echo 'dtb-$(CONFIG_MACH_SUN8I) += ga36mb-a23-panel1.dtb ga36mb-a23-panel2.dtb ga36mb-a33-panel1.dtb ga36mb-a33-panel2.dtb gaminja-k36-a33.dtb\n' >> arch/arm/boot/dts/allwinner/Makefile
 
 RUN ./scripts/config --enable CONFIG_DRM_PANEL_JD9366 && \
     ./scripts/config --enable CONFIG_GA36MB_GAMEPAD && \
+    ./scripts/config --enable CONFIG_GAMINJA_K36_GAMEPAD && \
+    ./scripts/config --enable CONFIG_TI_ADS1015 && \
+    ./scripts/config --enable CONFIG_I2C_MV64XXX && \
     make olddefconfig
 
 RUN make -j$(nproc) zImage dtbs
@@ -176,6 +190,8 @@ RUN cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/ga36mb-a23-panel1.dtb >
 RUN cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/ga36mb-a23-panel2.dtb > arch/arm/boot/zImage_with_dtb_a23_panel2
 RUN cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/ga36mb-a33-panel1.dtb > arch/arm/boot/zImage_with_dtb_a33_panel1
 RUN cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/ga36mb-a33-panel2.dtb > arch/arm/boot/zImage_with_dtb_a33_panel2
+
+RUN cat arch/arm/boot/zImage arch/arm/boot/dts/allwinner/gaminja-k36-a33.dtb > arch/arm/boot/zImage_with_dtb_gaminja_k36
 
 RUN touch empty_ramdisk
 RUN mkbootimg \
@@ -210,6 +226,15 @@ RUN mkbootimg \
     --pagesize 2048 \
     -o /src/android_boot_a33_panel2.img
 
+# Gaminja K36: the stock U-Boot runs "fatload ... boot uImage; fatload ... boot uInitrd;
+# bootm 40007fc0 48000000", so the kernel goes into the boot FAT as a legacy uImage
+# loaded at 0x40008000. bootm aborts if the ramdisk is missing, so it gets an empty one.
+RUN mkimage -A arm -O linux -T kernel -C none -a 0x40008000 -e 0x40008000 \
+    -n goodluckOS -d arch/arm/boot/zImage_with_dtb_gaminja_k36 /src/uImage_gaminja_k36
+RUN cpio -o -H newc < /dev/null | gzip -9 > /src/empty_initrd.gz && \
+    mkimage -A arm -O linux -T ramdisk -C none -a 0 -e 0 \
+    -n goodluckOS -d /src/empty_initrd.gz /src/uInitrd_gaminja_k36
+
 FROM scratch AS artifacts
 COPY --from=kernel_builder /src/android_boot_a23_panel1.img ./android_boot_a23_panel1.img
 COPY --from=kernel_builder /src/android_boot_a23_panel2.img ./android_boot_a23_panel2.img
@@ -219,4 +244,7 @@ COPY --from=kernel_builder /src/linux/arch/arm/boot/dts/allwinner/ga36mb-a23-pan
 COPY --from=kernel_builder /src/linux/arch/arm/boot/dts/allwinner/ga36mb-a23-panel2.dtb ./dtb/ga36mb-a23-panel2.dtb
 COPY --from=kernel_builder /src/linux/arch/arm/boot/dts/allwinner/ga36mb-a33-panel1.dtb ./dtb/ga36mb-a33-panel1.dtb
 COPY --from=kernel_builder /src/linux/arch/arm/boot/dts/allwinner/ga36mb-a33-panel2.dtb ./dtb/ga36mb-a33-panel2.dtb
+COPY --from=kernel_builder /src/uImage_gaminja_k36 ./uImage_gaminja_k36
+COPY --from=kernel_builder /src/uInitrd_gaminja_k36 ./uInitrd_gaminja_k36
+COPY --from=kernel_builder /src/linux/arch/arm/boot/dts/allwinner/gaminja-k36-a33.dtb ./dtb/gaminja-k36-a33.dtb
 COPY --from=kernel_builder /src/linux/.config ./kernel_config.txt

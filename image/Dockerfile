@@ -9,6 +9,8 @@ RUN apt-get update && \
     libguestfs-tools \
     qemu-system-x86 \
     linux-image-amd64 \
+    dosfstools \
+    mtools \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /workspace
@@ -23,8 +25,23 @@ RUN truncate -s 1G "goodluck_${VARIANT}.img" && \
 
 RUN dd if=/dev/zero of="goodluck_${VARIANT}.img" bs=512 skip=1 seek=1 count=262143 conv=notrunc
 
-COPY "staging/android_boot_${VARIANT}.img" ./
-RUN dd if="android_boot_${VARIANT}.img" of="goodluck_${VARIANT}.img" bs=512 seek=172032 conv=notrunc
+# The kernel files for this variant: android_boot_<variant>.img (GA36-MB), or
+# uImage_<variant> + uInitrd_<variant> (Gaminja K36).
+COPY staging/*_${VARIANT}* ./
+
+# GA36-MB: the stock bootloader reads android_boot.img raw from sector 172032.
+# Gaminja K36: the stock U-Boot fatloads uImage and uInitrd from the "boot"
+# partition of its Allwinner (softw411) partition table: a FAT at sector 50688,
+# 16384 sectors long. That table and the bootloader before it stay stock; the
+# Firmware Builder takes the stock card up to sector 50688 for this variant.
+RUN if [ -f "android_boot_${VARIANT}.img" ]; then \
+        dd if="android_boot_${VARIANT}.img" of="goodluck_${VARIANT}.img" bs=512 seek=172032 conv=notrunc; \
+    else \
+        mkfs.vfat -F 12 -C boot.vfat 8192 && \
+        mcopy -i boot.vfat "uImage_${VARIANT}" ::/uImage && \
+        mcopy -i boot.vfat "uInitrd_${VARIANT}" ::/uInitrd && \
+        dd if=boot.vfat of="goodluck_${VARIANT}.img" bs=512 seek=50688 conv=notrunc; \
+    fi
 
 COPY staging/rootfs.tar ./
 RUN guestfish -a "goodluck_${VARIANT}.img" <<EOF
