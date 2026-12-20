@@ -70,6 +70,31 @@ static const struct drm_display_mode default_mode = {
     .height_mm = 53,
 };
 
+/* Gaminja K36 (panel-id 3). Values from its script.bin [lcd0_para]. */
+static const struct drm_display_mode gaminja_k36_mode = {
+    .clock = 24000,                 /* lcd_dclk_freq * 1000 */
+
+    .hdisplay = 640,                /* lcd_x */
+    .hsync_start = 640 + 80,        /* lcd_ht - lcd_x - lcd_hbp */
+    .hsync_end = 640 + 80 + 20,     /* + lcd_hspw */
+    .htotal = 820,                  /* lcd_ht */
+
+    .vdisplay = 480,                /* lcd_y */
+    .vsync_start = 480 + 14,        /* lcd_vt - lcd_y - lcd_vbp */
+    .vsync_end = 480 + 14 + 4,      /* + lcd_vspw */
+    .vtotal = 510,                  /* lcd_vt */
+
+    .flags = DRM_MODE_FLAG_NHSYNC | DRM_MODE_FLAG_NVSYNC,
+
+    .width_mm = 70,                 /* lcd_width */
+    .height_mm = 53,                /* lcd_height */
+};
+
+static const struct drm_display_mode *jd9366_mode(u32 panel_id)
+{
+    return panel_id == 3 ? &gaminja_k36_mode : &default_mode;
+}
+
 static inline struct jd9366 *panel_to_jd9366(struct drm_panel *panel)
 {
 	return container_of(panel, struct jd9366, panel);
@@ -413,6 +438,171 @@ static int jd9366_panel_1_init_sequence(struct mipi_dsi_device *dsi)
     return 0;
 }
 
+static int jd9366_panel_3_init_sequence(struct mipi_dsi_device *dsi)
+{
+    // Gaminja K36 (A33): NV3051 init table, extracted from the stock Linux 3.4.39 kernel
+    // (lcd_panel "nv3051", LCD_panel_init's 72-byte {cmd, len, params} table).
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x30);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x52);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x01); // page 1
+    mipi_dsi_dcs_write_seq(dsi, 0xE3, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x25, 0x10);
+    mipi_dsi_dcs_write_seq(dsi, 0x28, 0x6F);
+    mipi_dsi_dcs_write_seq(dsi, 0x29, 0x01);
+    mipi_dsi_dcs_write_seq(dsi, 0x2A, 0xDF);
+    mipi_dsi_dcs_write_seq(dsi, 0x2C, 0x22);
+    mipi_dsi_dcs_write_seq(dsi, 0xC3, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0x37, 0x9C);
+    mipi_dsi_dcs_write_seq(dsi, 0x38, 0xA7);
+    mipi_dsi_dcs_write_seq(dsi, 0x39, 0x41);
+    mipi_dsi_dcs_write_seq(dsi, 0x44, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x49, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x59, 0xFE);
+    mipi_dsi_dcs_write_seq(dsi, 0x5C, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x60, 0x8F);
+    mipi_dsi_dcs_write_seq(dsi, 0x80, 0x20);
+    mipi_dsi_dcs_write_seq(dsi, 0x91, 0x67);
+    mipi_dsi_dcs_write_seq(dsi, 0x92, 0x67);
+    mipi_dsi_dcs_write_seq(dsi, 0xA0, 0x55);
+    mipi_dsi_dcs_write_seq(dsi, 0xA1, 0x50);
+    mipi_dsi_dcs_write_seq(dsi, 0xA3, 0x58);
+    mipi_dsi_dcs_write_seq(dsi, 0xA4, 0x9C);
+    mipi_dsi_dcs_write_seq(dsi, 0xA7, 0x02);
+    mipi_dsi_dcs_write_seq(dsi, 0xA8, 0x01);
+    mipi_dsi_dcs_write_seq(dsi, 0xA9, 0x21);
+    mipi_dsi_dcs_write_seq(dsi, 0xAA, 0xFC);
+    mipi_dsi_dcs_write_seq(dsi, 0xAB, 0x28);
+    mipi_dsi_dcs_write_seq(dsi, 0xAC, 0x06);
+    mipi_dsi_dcs_write_seq(dsi, 0xAD, 0x06);
+    mipi_dsi_dcs_write_seq(dsi, 0xAE, 0x06);
+    mipi_dsi_dcs_write_seq(dsi, 0xAF, 0x03);
+    mipi_dsi_dcs_write_seq(dsi, 0xB0, 0x08);
+    mipi_dsi_dcs_write_seq(dsi, 0xB1, 0x26);
+    mipi_dsi_dcs_write_seq(dsi, 0xB2, 0x28);
+    mipi_dsi_dcs_write_seq(dsi, 0xB3, 0x28);
+    mipi_dsi_dcs_write_seq(dsi, 0xB4, 0x03);
+    mipi_dsi_dcs_write_seq(dsi, 0xB5, 0x08);
+    mipi_dsi_dcs_write_seq(dsi, 0xB6, 0x26);
+    mipi_dsi_dcs_write_seq(dsi, 0xB7, 0x08);
+    mipi_dsi_dcs_write_seq(dsi, 0xB8, 0x26);
+    mipi_dsi_dcs_write_seq(dsi, 0xC0, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0xC1, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0xC2, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x30);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x52);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x02); // page 2
+    mipi_dsi_dcs_write_seq(dsi, 0xB0, 0x02);
+    mipi_dsi_dcs_write_seq(dsi, 0xD0, 0x02);
+    mipi_dsi_dcs_write_seq(dsi, 0xB1, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0xD1, 0x10);
+    mipi_dsi_dcs_write_seq(dsi, 0xB2, 0x11);
+    mipi_dsi_dcs_write_seq(dsi, 0xD2, 0x12);
+    mipi_dsi_dcs_write_seq(dsi, 0xB3, 0x32);
+    mipi_dsi_dcs_write_seq(dsi, 0xD3, 0x33);
+    mipi_dsi_dcs_write_seq(dsi, 0xB4, 0x36);
+    mipi_dsi_dcs_write_seq(dsi, 0xD4, 0x36);
+    mipi_dsi_dcs_write_seq(dsi, 0xB5, 0x3C);
+    mipi_dsi_dcs_write_seq(dsi, 0xD5, 0x3C);
+    mipi_dsi_dcs_write_seq(dsi, 0xB6, 0x20);
+    mipi_dsi_dcs_write_seq(dsi, 0xD6, 0x20);
+    mipi_dsi_dcs_write_seq(dsi, 0xB7, 0x3E);
+    mipi_dsi_dcs_write_seq(dsi, 0xD7, 0x3E);
+    mipi_dsi_dcs_write_seq(dsi, 0xB8, 0x0E);
+    mipi_dsi_dcs_write_seq(dsi, 0xD8, 0x0D);
+    mipi_dsi_dcs_write_seq(dsi, 0xB9, 0x05);
+    mipi_dsi_dcs_write_seq(dsi, 0xD9, 0x05);
+    mipi_dsi_dcs_write_seq(dsi, 0xBA, 0x11);
+    mipi_dsi_dcs_write_seq(dsi, 0xDA, 0x12);
+    mipi_dsi_dcs_write_seq(dsi, 0xBB, 0x11);
+    mipi_dsi_dcs_write_seq(dsi, 0xDB, 0x11);
+    mipi_dsi_dcs_write_seq(dsi, 0xBC, 0x13);
+    mipi_dsi_dcs_write_seq(dsi, 0xDC, 0x14);
+    mipi_dsi_dcs_write_seq(dsi, 0xBD, 0x14);
+    mipi_dsi_dcs_write_seq(dsi, 0xDD, 0x14);
+    mipi_dsi_dcs_write_seq(dsi, 0xBE, 0x16);
+    mipi_dsi_dcs_write_seq(dsi, 0xDE, 0x18);
+    mipi_dsi_dcs_write_seq(dsi, 0xBF, 0x0E);
+    mipi_dsi_dcs_write_seq(dsi, 0xDF, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0xC0, 0x17);
+    mipi_dsi_dcs_write_seq(dsi, 0xE0, 0x17);
+    mipi_dsi_dcs_write_seq(dsi, 0xC1, 0x07);
+    mipi_dsi_dcs_write_seq(dsi, 0xE1, 0x08);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x30);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x52);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x03); // page 3
+    mipi_dsi_dcs_write_seq(dsi, 0x08, 0x8A);
+    mipi_dsi_dcs_write_seq(dsi, 0x09, 0x8B);
+    mipi_dsi_dcs_write_seq(dsi, 0x30, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x31, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x32, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x33, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x34, 0x61);
+    mipi_dsi_dcs_write_seq(dsi, 0x35, 0xD4);
+    mipi_dsi_dcs_write_seq(dsi, 0x36, 0x24);
+    mipi_dsi_dcs_write_seq(dsi, 0x37, 0x03);
+    mipi_dsi_dcs_write_seq(dsi, 0x40, 0x86);
+    mipi_dsi_dcs_write_seq(dsi, 0x41, 0x87);
+    mipi_dsi_dcs_write_seq(dsi, 0x42, 0x84);
+    mipi_dsi_dcs_write_seq(dsi, 0x43, 0x85);
+    mipi_dsi_dcs_write_seq(dsi, 0x44, 0x11);
+    mipi_dsi_dcs_write_seq(dsi, 0x45, 0xDE);
+    mipi_dsi_dcs_write_seq(dsi, 0x46, 0xDD);
+    mipi_dsi_dcs_write_seq(dsi, 0x47, 0x11);
+    mipi_dsi_dcs_write_seq(dsi, 0x48, 0xE0);
+    mipi_dsi_dcs_write_seq(dsi, 0x49, 0xDF);
+    mipi_dsi_dcs_write_seq(dsi, 0x50, 0x82);
+    mipi_dsi_dcs_write_seq(dsi, 0x51, 0x83);
+    mipi_dsi_dcs_write_seq(dsi, 0x52, 0x80);
+    mipi_dsi_dcs_write_seq(dsi, 0x53, 0x81);
+    mipi_dsi_dcs_write_seq(dsi, 0x54, 0x11);
+    mipi_dsi_dcs_write_seq(dsi, 0x55, 0xE2);
+    mipi_dsi_dcs_write_seq(dsi, 0x56, 0xE1);
+    mipi_dsi_dcs_write_seq(dsi, 0x57, 0x11);
+    mipi_dsi_dcs_write_seq(dsi, 0x58, 0xE4);
+    mipi_dsi_dcs_write_seq(dsi, 0x59, 0xE3);
+    mipi_dsi_dcs_write_seq(dsi, 0x82, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0x83, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0x84, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x85, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0x86, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0x87, 0x0E);
+    mipi_dsi_dcs_write_seq(dsi, 0x88, 0x0E);
+    mipi_dsi_dcs_write_seq(dsi, 0x89, 0x06);
+    mipi_dsi_dcs_write_seq(dsi, 0x8A, 0x06);
+    mipi_dsi_dcs_write_seq(dsi, 0x8B, 0x07);
+    mipi_dsi_dcs_write_seq(dsi, 0x8C, 0x07);
+    mipi_dsi_dcs_write_seq(dsi, 0x8D, 0x04);
+    mipi_dsi_dcs_write_seq(dsi, 0x8E, 0x04);
+    mipi_dsi_dcs_write_seq(dsi, 0x8F, 0x05);
+    mipi_dsi_dcs_write_seq(dsi, 0x90, 0x05);
+    mipi_dsi_dcs_write_seq(dsi, 0x98, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0x99, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0x9A, 0x00);
+    mipi_dsi_dcs_write_seq(dsi, 0x9B, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0x9C, 0x0F);
+    mipi_dsi_dcs_write_seq(dsi, 0x9D, 0x0E);
+    mipi_dsi_dcs_write_seq(dsi, 0x9E, 0x0E);
+    mipi_dsi_dcs_write_seq(dsi, 0x9F, 0x06);
+    mipi_dsi_dcs_write_seq(dsi, 0xA0, 0x06);
+    mipi_dsi_dcs_write_seq(dsi, 0xA1, 0x07);
+    mipi_dsi_dcs_write_seq(dsi, 0xA2, 0x07);
+    mipi_dsi_dcs_write_seq(dsi, 0xA3, 0x04);
+    mipi_dsi_dcs_write_seq(dsi, 0xA4, 0x04);
+    mipi_dsi_dcs_write_seq(dsi, 0xA5, 0x05);
+    mipi_dsi_dcs_write_seq(dsi, 0xA6, 0x05);
+    mipi_dsi_dcs_write_seq(dsi, 0xE0, 0x02);
+    mipi_dsi_dcs_write_seq(dsi, 0xE1, 0x52);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x30);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x52);
+    mipi_dsi_dcs_write_seq(dsi, 0xFF, 0x00); // page 0
+    mipi_dsi_dcs_write_seq(dsi, 0x36, 0x02);
+    mipi_dsi_dcs_write_seq(dsi, 0x11);
+    msleep(120);
+    mipi_dsi_dcs_write_seq(dsi, 0x29);
+    msleep(20);
+    return 0;
+}
+
 static int jd9366_disable(struct drm_panel *panel)
 {
 	struct jd9366 *ctx = panel_to_jd9366(panel);
@@ -479,10 +669,13 @@ static int jd9366_prepare(struct drm_panel *panel)
         usleep_range(10000, 15000);
 
         gpiod_set_value_cansleep(ctx->reset_gpio, 0);
-        msleep(120);
+        /* The Gaminja's stock driver waits 200 ms after reset */
+        msleep(ctx->panel_id == 3 ? 200 : 120);
     }
 
-    if (ctx->panel_id == 2) {
+    if (ctx->panel_id == 3) {
+        jd9366_panel_3_init_sequence(dsi);
+    } else if (ctx->panel_id == 2) {
         jd9366_panel_2_init_sequence(dsi);
     } else {
         jd9366_panel_1_init_sequence(dsi);
@@ -521,14 +714,16 @@ static int jd9366_enable(struct drm_panel *panel)
 
 static int jd9366_get_modes(struct drm_panel *panel, struct drm_connector *connector)
 {
+	struct jd9366 *ctx = panel_to_jd9366(panel);
+	const struct drm_display_mode *m = jd9366_mode(ctx->panel_id);
 	struct drm_display_mode *mode;
 
-	mode = drm_mode_duplicate(connector->dev, &default_mode);
+	mode = drm_mode_duplicate(connector->dev, m);
 	if (!mode) {
 		dev_err(panel->dev, "failed to add mode %ux%ux@%u\n",
-			default_mode.hdisplay,
-			default_mode.vdisplay,
-			drm_mode_vrefresh(&default_mode));
+			m->hdisplay,
+			m->vdisplay,
+			drm_mode_vrefresh(m));
 		return -ENOMEM;
 	}
 
@@ -591,7 +786,7 @@ static int jd9366_probe(struct mipi_dsi_device *dsi)
     ctx->dev = dev;
 	mipi_dsi_set_drvdata(dsi, ctx);
 
-	dsi->lanes = 2;
+	dsi->lanes = ctx->panel_id == 3 ? 4 : 2;	/* Gaminja: lcd_dsi_lane = 4 */
 	dsi->format = MIPI_DSI_FMT_RGB888;
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST | MIPI_DSI_MODE_LPM | MIPI_DSI_CLOCK_NON_CONTINUOUS;
 
