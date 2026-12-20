@@ -61,6 +61,8 @@ The Gaminja K36 (a "fake R36S" sold with a Batocera-style system) is built as th
 > [!IMPORTANT]
 > The K36's stock system lives on its stock SD card. The onboard flash only holds an early bootloader: with no card in, the console shows "no TF card" and shuts down. Flashing goodluckOS replaces the system on the card, so keep the stock card, or a full backup of it, to be able to go back.
 
+The K36 boots from its right-hand card slot (with the screen facing you), which the shell labels **TF2**. That is the opposite of the GA36-MB, which boots from TF1. Put the goodluckOS card in TF2. The left-hand slot, TF1, takes the optional second card with games (see "Second card" in the README).
+
 The K36's card layout differs from the GA36-MB's, and from one K36 unit to the next:
 - script.bin isn't at a fixed offset (seen at 20439040, 20488192 and 20504576). The Firmware Builder searches the first 32 MiB of the dump for it.
 - The stock U-Boot loads `uImage` and `uInitrd` from the `boot` partition of the Allwinner (`softw411`) partition table. That table sits at script.bin's `[card_boot] logical_start` (sector 40960 on the units seen so far). On the units seen so far, `boot` is an 8 MiB FAT at sector 50688, but the Firmware Builder reads its position from each card.

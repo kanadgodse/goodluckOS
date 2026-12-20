@@ -129,6 +129,8 @@ On a PC's USB the battery charges up to 90% and then rests, so a console left pl
 To add custom art to Puppy, add an image file into the `icons` folder in your rom folder with the same name as the rom file. (eg. if your game is `roms/snes/super-mario.smc`, your image would be `roms/snes/icons/super-mario.png`)
 
 ### Second card (TF-2 slot)
+On the Gaminja K36 the slot labels are the other way round: it boots from TF2 (the right-hand slot), so the second card goes in TF1 (the left-hand slot).
+
 A FAT32/exFAT card in the second slot is found when the console starts, and its games show up in each system's tab. Put them in a `roms` folder with the same system folders as HOME (`roms/snes`, `roms/psx`, `roms/gba`...), and covers in each folder's `icons`. A card with no `roms` folder gets the folders created the first time it's mounted; existing folders and files are never touched.
 
 Puppy finds games by folder, not by file type: games loose on the card, or in the wrong system's folder, won't show up or won't start.

@@ -816,6 +816,7 @@ document.addEventListener("alpine:init", () => {
       this.step1Logs.addLine("Variant SoC: A33", "ok");
       this.step1Logs.addLine("K36 support is experimental and not yet confirmed on hardware. See issue #152.", "bad");
       this.step1Logs.addLine("goodluckOS replaces the system on your SD card. The K36's stock system lives on its stock SD card (the onboard flash only holds an early bootloader, and without a card the console just shows \"no TF card\"), so keep the stock card, or a full backup of it, to be able to go back.", "bad");
+      this.step1Logs.addLine("The K36 boots from its right-hand slot (screen facing you), labelled TF2. Put the goodluckOS card there. The left-hand slot, TF1, is for an optional second card with games.");
     },
 
     /** Finds the boot partition the stock U-Boot loads uImage from, and checks the rest of the layout. */
