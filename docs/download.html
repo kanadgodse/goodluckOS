@@ -354,7 +354,8 @@
     <h3>Step 2: Prepare Base Image <span class="subhead" @click="helpOpen = ! helpOpen">help</span></h3>
     <div class="info-panel" x-show="helpOpen">
         <p>In this step, you'll download the goodluckOS base image zip archive, unzip it, and load the <span x-text="desiredGoodluckBaseImageFileName + '.img'"></span> file back into this tool.</p>
-        <p>You can download this file from <a href="https://github.com/CodeZombie/goodluckOS/releases">https://github.com/CodeZombie/goodluckOS/releases</a> or use the Download button below.</p>
+        <p x-show="!isK36">You can download this file from <a href="https://github.com/CodeZombie/goodluckOS/releases">https://github.com/CodeZombie/goodluckOS/releases</a> or use the Download button below.</p>
+        <p x-show="isK36">The K36 base image is an unofficial build from the <span class="code">gaminja-k36</span> branch of the <a href="https://github.com/kanadgodse/goodluckOS">kanadgodse/goodluckOS</a> fork. Download it from <a href="https://github.com/kanadgodse/goodluckOS/releases">https://github.com/kanadgodse/goodluckOS/releases</a> or use the Download button below.</p>
         <p>Be sure you download the correct version for your hardware. A33 builds are NOT compatible with A23 hardware and vice versa.</p>
     </div>
     <div class="row">
@@ -445,8 +446,9 @@ const CONFIG = {
     "a33_panel1": "https://github.com/CodeZombie/goodluckOS/releases/download/0.1.0/goodluck_base_a33_panel1.zip",
     "a23_panel1": "https://github.com/CodeZombie/goodluckOS/releases/download/0.1.0/goodluck_base_a23_panel1.zip",
     "a33_panel2": "https://github.com/CodeZombie/goodluckOS/releases/download/0.1.0/goodluck_base_a33_panel2.zip",
-    "a23_panel2": "https://github.com/CodeZombie/goodluckOS/releases/download/0.1.0/goodluck_base_a23_panel2.zip"
-    // "gaminja_k36": not released yet
+    "a23_panel2": "https://github.com/CodeZombie/goodluckOS/releases/download/0.1.0/goodluck_base_a23_panel2.zip",
+    // Unofficial: built from the gaminja-k36 branch of the kanadgodse/goodluckOS fork
+    "gaminja_k36": "https://github.com/kanadgodse/goodluckOS/releases/download/k36-0.1.0/goodluck_base_gaminja_k36.zip"
   },
 
   KNOWN_HASHES: {
@@ -686,9 +688,9 @@ document.addEventListener("alpine:init", () => {
 
     get desiredGoodluckBaseImageFileName() {
       if (!this.variant) {
-        return "goodluckOS_base_???"
+        return "goodluck_base_???"
       }
-      return `goodluckOS_base_${this.variant.image || this.variant.soc.toLowerCase()}`
+      return `goodluck_base_${this.variant.image || this.variant.soc.toLowerCase()}`
     },
 
     get isK36() {
