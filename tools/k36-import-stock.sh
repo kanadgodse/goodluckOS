@@ -1,8 +1,9 @@
 #!/bin/bash
 # Bring over, from a Gaminja K36's own stock card, what goodluckOS doesn't ship:
 #   DraStic (Nintendo DS) and its BIOS, the N64 and Dreamcast cores, the BIOS files
-#   RetroArch needs, and the stock theme's system pictures; and add the K36's
-#   systems (games on the stock card in TF1) to the launcher.
+#   RetroArch needs, and the stock theme's system pictures; add the K36's systems
+#   (games on the stock card in TF1) to the launcher; and set the stock hotkeys in
+#   RetroArch (Select + R1/L1 save/load state, + Start exit, + R2 fast forward).
 # Also downloads four cores goodluckOS doesn't build (FinalBurn Neo, MAME 2003-Plus,
 # PC Engine, Neo Geo Pocket) from the libretro buildbot, unless --no-download.
 #
@@ -17,7 +18,7 @@ set -euo pipefail
 
 DOWNLOAD=1
 [ "${1:-}" = "--no-download" ] && { DOWNLOAD=0; shift; }
-[ $# -eq 2 ] || { sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# -eq 2 ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 STOCK=$1 HOME_DIR=${2%/}
 HERE=$(cd "$(dirname "$0")" && pwd)
 [ -d "$HOME_DIR" ] && [ -w "$HOME_DIR" ] || { echo "Not a writable folder: $HOME_DIR" >&2; exit 1; }
@@ -145,6 +146,27 @@ Doom|doom
 Sega CD|segacd
 MAP
 echo "  $(grep -c '^\[THEME\]' <<<"$THEMES") systems"
+
+echo "RetroArch hotkeys:"
+# The stock system's combos (as in the K36's manual), with Select as the hotkey button.
+# The menu stays on FN (goodluckOS's gamepad profile); setting it here would replace that.
+RA=$HOME_DIR/.config/retroarch/retroarch.cfg
+if [ -f "$RA" ]; then
+    [ -f "$RA.bak-k36" ] || cp "$RA" "$RA.bak-k36"
+    set_ra() {   # set_ra KEY VALUE: replace the line, or add it
+        if grep -q "^$1 = " "$RA"; then sed -i "s|^$1 = .*|$1 = \"$2\"|" "$RA"
+        else echo "$1 = \"$2\"" >> "$RA"; fi
+    }
+    set_ra input_enable_hotkey_btn 8         # Select
+    set_ra input_save_state_btn 5            # R1
+    set_ra input_load_state_btn 4            # L1
+    set_ra input_exit_emulator_btn 9         # Start
+    set_ra input_toggle_fast_forward_btn 7   # R2
+    set_ra input_rewind_btn 6                # L2 (rewind itself is off: turn it on in RetroArch's settings)
+    echo "  Select + R1/L1 save/load state, + Start exits, + R2 fast forward, + L2 rewind (old config kept as retroarch.cfg.bak-k36)"
+else
+    echo "  - no .config/retroarch/retroarch.cfg in HOME: skipped"
+fi
 
 echo "Launcher:"
 A=$HOME_DIR/apps.puppy
