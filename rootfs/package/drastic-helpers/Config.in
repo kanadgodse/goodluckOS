@@ -1,0 +1,9 @@
+config BR2_PACKAGE_DRASTIC_HELPERS
+	bool "drastic-helpers"
+	select BR2_PACKAGE_SDL2
+	help
+	  Helpers for running DraStic (not included: it is copied from
+	  the Gaminja K36's stock card) on goodluckOS: an LD_PRELOAD
+	  library that fixes its picture format and enlarges its menu,
+	  a gamepad-to-keyboard helper for hotkeys and the left stick,
+	  a launch script and a button config.

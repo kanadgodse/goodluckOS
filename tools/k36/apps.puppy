@@ -1,0 +1,140 @@
+# ---- Added for the Gaminja K36 ----
+# Appended to /home/player/apps.puppy by tools/k36-import-stock.sh.
+# Games on the stock card in TF1 (/media/external), with its folder names
+# and zipped games, plus systems goodluckOS doesn't ship. Same NAME as a built-in
+# system = same tab. Extra cores live in /home/player/cores.
+
+[ARCHIVE]
+NAME=Game Boy (Color)
+Description=Game Boy / Game Boy Color
+ENTRY_DIRECTORIES=/home/player/roms/gb;/media/external/roms/gb;/media/external/roms/gbc
+ENTRY_EXTENSIONS=gb;gbc;zip
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/gb/icons;/media/external/roms/gb/icons;/media/external/roms/gb/downloaded_images;/media/external/roms/gbc/icons;/media/external/roms/gbc/downloaded_images
+DEFAULT_ICON=/usr/share/icons/gbc.png
+COMMAND=retroarch -L /usr/lib/libretro/gambatte_libretro.so %s
+
+[ARCHIVE]
+NAME=Game Boy Advance
+Description=Game Boy Advance
+ENTRY_DIRECTORIES=/media/external/roms/gba
+ENTRY_EXTENSIONS=zip
+ENTRY_ICONS_DIRECTORIES=/media/external/roms/gba/icons;/media/external/roms/gba/downloaded_images
+DEFAULT_ICON=/usr/share/icons/gba.png
+COMMAND=retroarch -L /usr/lib/libretro/mgba_libretro.so %s
+
+[ARCHIVE]
+NAME=Nintendo Entertainment System
+Description=NES
+ENTRY_DIRECTORIES=/media/external/roms/nes;/media/external/roms/famicom;/media/external/roms/fds
+ENTRY_EXTENSIONS=zip;nes;fds
+ENTRY_ICONS_DIRECTORIES=/media/external/roms/nes/icons;/media/external/roms/nes/downloaded_images;/media/external/roms/famicom/icons;/media/external/roms/famicom/downloaded_images;/media/external/roms/fds/icons;/media/external/roms/fds/downloaded_images
+DEFAULT_ICON=/usr/share/icons/nes.png
+COMMAND=retroarch -L /usr/lib/libretro/fceumm_libretro.so %s
+
+[ARCHIVE]
+NAME=Super Nintendo
+Description=SNES
+ENTRY_DIRECTORIES=/media/external/roms/sfc
+ENTRY_EXTENSIONS=sfc;smc;zip
+ENTRY_ICONS_DIRECTORIES=/media/external/roms/sfc/icons;/media/external/roms/sfc/downloaded_images
+DEFAULT_ICON=/usr/share/icons/snes.png
+COMMAND=retroarch -L /usr/lib/libretro/snes9x2005_libretro.so %s
+
+[ARCHIVE]
+NAME=Sega Genesis
+Description=Sega Genesis / Mega Drive
+ENTRY_DIRECTORIES=/media/external/roms/megadrive;/media/external/roms/genesis
+ENTRY_EXTENSIONS=zip;md;smd;gen;bin
+ENTRY_ICONS_DIRECTORIES=/media/external/roms/megadrive/icons;/media/external/roms/megadrive/downloaded_images;/media/external/roms/genesis/icons;/media/external/roms/genesis/downloaded_images
+DEFAULT_ICON=/usr/share/icons/genesis.png
+COMMAND=retroarch -L /usr/lib/libretro/genesis_plus_gx_libretro.so %s
+
+[ARCHIVE]
+NAME=Sega Master System
+Description=Sega Master System
+ENTRY_DIRECTORIES=/media/external/roms/mastersystem;/media/external/roms/sms
+ENTRY_EXTENSIONS=zip;sms
+ENTRY_ICONS_DIRECTORIES=/media/external/roms/mastersystem/icons;/media/external/roms/mastersystem/downloaded_images;/media/external/roms/sms/icons;/media/external/roms/sms/downloaded_images
+DEFAULT_ICON=/usr/share/icons/sms.png
+COMMAND=retroarch -L /usr/lib/libretro/genesis_plus_gx_libretro.so %s
+
+[ARCHIVE]
+NAME=Sega Game Gear
+Description=Sega Game Gear
+ENTRY_DIRECTORIES=/media/external/roms/gamegear;/media/external/roms/gg
+ENTRY_EXTENSIONS=zip;gg
+ENTRY_ICONS_DIRECTORIES=/media/external/roms/gamegear/icons;/media/external/roms/gamegear/downloaded_images;/media/external/roms/gg/icons;/media/external/roms/gg/downloaded_images
+DEFAULT_ICON=/usr/share/icons/gg.png
+COMMAND=retroarch -L /usr/lib/libretro/genesis_plus_gx_libretro.so %s
+
+[ARCHIVE]
+NAME=Playstation
+Description=Sony Playstation
+ENTRY_DIRECTORIES=/home/player/roms/psx;/media/external/roms/psx
+ENTRY_EXTENSIONS=pbp
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/psx/icons;/media/external/roms/psx/icons;/media/external/roms/psx/downloaded_images
+DEFAULT_ICON=/usr/share/icons/psx.png
+COMMAND=retroarch -L /usr/lib/libretro/pcsx_rearmed_libretro.so %s
+
+[ARCHIVE]
+NAME=PC Engine
+Description=PC Engine / TurboGrafx-16
+ENTRY_DIRECTORIES=/home/player/roms/pcengine;/media/external/roms/pcengine
+ENTRY_EXTENSIONS=pce;zip
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/pcengine/icons;/media/external/roms/pcengine/icons;/media/external/roms/pcengine/downloaded_images
+DEFAULT_ICON=/usr/share/icons/retroarch.png
+COMMAND=retroarch -L /home/player/cores/mednafen_pce_fast_libretro.so %s
+
+[ARCHIVE]
+NAME=Neo Geo Pocket Color
+Description=Neo Geo Pocket / Pocket Color
+ENTRY_DIRECTORIES=/home/player/roms/ngpc;/media/external/roms/ngpc
+ENTRY_EXTENSIONS=ngp;ngc;zip
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/ngpc/icons;/media/external/roms/ngpc/icons;/media/external/roms/ngpc/downloaded_images
+DEFAULT_ICON=/usr/share/icons/retroarch.png
+COMMAND=retroarch -L /home/player/cores/mednafen_ngp_libretro.so %s
+
+[ARCHIVE]
+NAME=Arcade (FinalBurn Neo)
+Description=Arcade: CPS1, CPS2, CPS3, Neo Geo and more
+ENTRY_DIRECTORIES=/home/player/roms/arcade;/media/external/roms/arcade;/media/external/roms/fbneo;/media/external/roms/cps1;/media/external/roms/cps2;/media/external/roms/cps3;/media/external/roms/neogeo
+ENTRY_EXTENSIONS=zip
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/arcade/icons;/media/external/roms/arcade/icons;/media/external/roms/arcade/downloaded_images;/media/external/roms/fbneo/icons;/media/external/roms/fbneo/downloaded_images;/media/external/roms/cps1/icons;/media/external/roms/cps1/downloaded_images;/media/external/roms/cps2/icons;/media/external/roms/cps2/downloaded_images;/media/external/roms/cps3/icons;/media/external/roms/cps3/downloaded_images;/media/external/roms/neogeo/icons;/media/external/roms/neogeo/downloaded_images
+DEFAULT_ICON=/usr/share/icons/retroarch.png
+COMMAND=retroarch -L /home/player/cores/fbneo_libretro.so %s
+
+[ARCHIVE]
+NAME=Arcade (MAME 2003-Plus)
+Description=Arcade: MAME 2003-Plus romset
+ENTRY_DIRECTORIES=/home/player/roms/mame2003;/media/external/roms/mame2003
+ENTRY_EXTENSIONS=zip
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/mame2003/icons;/media/external/roms/mame2003/icons;/media/external/roms/mame2003/downloaded_images
+DEFAULT_ICON=/usr/share/icons/retroarch.png
+COMMAND=retroarch -L /home/player/cores/mame2003_plus_libretro.so %s
+
+[ARCHIVE]
+NAME=Nintendo DS
+Description=Nintendo DS (DraStic)
+ENTRY_DIRECTORIES=/home/player/roms/nds;/media/external/roms/nds
+ENTRY_EXTENSIONS=nds;zip
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/nds/icons;/media/external/roms/nds/icons;/media/external/roms/nds/downloaded_images
+DEFAULT_ICON=/usr/share/icons/nds.png
+COMMAND=sh /usr/share/drastic-helpers/launch.sh %s
+
+[ARCHIVE]
+NAME=Nintendo 64
+Description=Nintendo 64 (ParaLLEl N64)
+ENTRY_DIRECTORIES=/home/player/roms/n64;/media/external/roms/n64
+ENTRY_EXTENSIONS=n64;z64;v64
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/n64/icons;/media/external/roms/n64/icons;/media/external/roms/n64/downloaded_images
+DEFAULT_ICON=/usr/share/icons/retroarch.png
+COMMAND=retroarch -L /home/player/cores/parallel_n64_libretro.so %s
+
+[ARCHIVE]
+NAME=Dreamcast
+Description=Sega Dreamcast (Flycast)
+ENTRY_DIRECTORIES=/home/player/roms/dreamcast;/media/external/roms/dreamcast
+ENTRY_EXTENSIONS=chd;cdi;gdi
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/dreamcast/icons;/media/external/roms/dreamcast/icons;/media/external/roms/dreamcast/downloaded_images
+DEFAULT_ICON=/usr/share/icons/retroarch.png
+COMMAND=retroarch -L /home/player/cores/flycast_xtreme_libretro.so %s

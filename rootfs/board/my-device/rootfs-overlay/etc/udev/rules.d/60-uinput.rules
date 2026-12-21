@@ -1,0 +1,2 @@
+# Let the input group create virtual input devices (drastic-keys, the DraStic hotkey helper).
+KERNEL=="uinput", GROUP="input", MODE="0660"

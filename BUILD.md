@@ -80,6 +80,20 @@ To swap only the kernel on a card that already has goodluckOS for the K36, mount
 
 The port labelled DC is the USB device port: serial console, MTP, USB networking, and FEL. The port labelled OTG is a USB host port.
 
+### Bringing over DraStic, cores, BIOS and the stock theme
+goodluckOS doesn't ship DraStic (Nintendo DS), an N64 or Dreamcast core that runs on this GPU, BIOS files, or the stock theme's pictures, but the K36's stock card has them all. `tools/k36-import-stock.sh` copies them from your own stock card, or a full image of it, into goodluckOS's HOME. It also adds the K36's systems to the launcher (games on the stock card in TF1, with its folder names and cover art) and downloads four cores goodluckOS doesn't build (FinalBurn Neo, MAME 2003-Plus, PC Engine, Neo Geo Pocket) from the libretro buildbot:
+```
+tools/k36-import-stock.sh /path/to/stock.img /media/$USER/HOME
+```
+The stock card or image is only read. Mount HOME on the PC by putting the goodluckOS card in a card reader, or with the console in MTP mode. Then put the stock card in TF1 and restart the console. Copied files are for your own console: don't share them.
+
+DraStic runs with the helpers from `rootfs/package/drastic-helpers`:
+- `drastic_shim.so` is preloaded into DraStic only. With a GLES renderer, DraStic's game screens otherwise show swapped colours and stripes (it uploads XRGB8888 pixels with a junk fourth byte into a texture of unknown format). The shim also enlarges DraStic's menu, which is drawn for an 800x480 screen.
+- `drastic-keys` reads the gamepad and presses the keys DraStic's config binds: the left stick moves like the D-pad, and Select with R1, L1, X or R2 saves a state, loads it, opens the menu or fast-forwards (held), as on the stock system and in RetroArch. It makes a virtual keyboard through `/dev/uinput`, which `60-uinput.rules` lets the input group use.
+- The button config puts DS X and Y on the buttons labelled X and Y, the touch cursor on the right stick (R3 taps), and screen layouts on L2, R2 and L3.
+
+High-resolution 3D is too heavy for the A33 in most 3D games, so it is off.
+
 ### Debugging boot on the K36
 The USB serial console (`/dev/ttyACM*`) is provided by goodluckOS's kernel, so it only appears once Linux is running. If the kernel never starts, the DC port shows nothing, and a black screen gives no clue where boot stopped.
 
