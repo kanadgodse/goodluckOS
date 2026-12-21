@@ -23,6 +23,8 @@ static const char* kPuppyFiles[]   = {"/home/player/.local/share/applications"};
 //static const char* kLaunchFile    = "/dev/shm/launch";
 static const char* kStateFile     = "/dev/shm/launcher_state";
 static const char* kAutoStartFile = "/home/player/autolaunch";
+static const char* kFavouritesFile = "/home/player/favourites";
+static const char* kFavouritesName = "Favourites";
 
 constexpr int kScreenW              = 640;
 constexpr int kScreenH              = 480;
@@ -48,6 +50,9 @@ constexpr Uint32 kInputPollMs       = 10;   // see waitEvent()
 constexpr int kStickPress           = 16000; // left stick counts as a direction past about half travel...
 constexpr int kStickRelease         = 8000;  // ...and lets go below about a quarter (axes span +-32767)
 constexpr size_t kMaxCachedIcons    = 64;
+constexpr int kTriggerPress         = 16000; // L2/R2 count as pressed past about half travel
+constexpr int kPageJump             = 10;    // L2/R2 move this many entries
+constexpr Uint8 kBackgroundDim      = 150;   // darkening over a system's background picture
 
 constexpr SDL_Color kWhite  {255, 255, 255, 255};
 constexpr SDL_Color kGrey   {170, 170, 170, 255};
@@ -227,7 +232,9 @@ struct Entry {
     std::string command;
     std::string iconPath;
 
-    void render(SDL_Renderer* r, IconCache& icons, TTF_Font* badgeFont, int x, int y, bool selected, bool autostart) const {
+    std::string id() const { return category + "\t" + name; }
+
+    void render(SDL_Renderer* r, IconCache& icons, TTF_Font* badgeFont, int x, int y, bool selected, bool autostart, bool favourite) const {
         SDL_Rect cell{x, y, kCellWidth, kCellHeight};
         SDL_SetRenderDrawColor(r, kTile.r, kTile.g, kTile.b, kTile.a);
         SDL_RenderFillRect(r, &cell);
@@ -259,6 +266,17 @@ struct Entry {
             SDL_RenderFillRect(r, &badge);
             drawText(r, badgeFont, label, badge.x + padX, badge.y + padY, kBlack);
         }
+
+        if (favourite && badgeFont) {
+            static const std::string label = "favourite";
+            const int padX = 6, padY = 2;
+            int tw = textWidth(badgeFont, label);
+            int th = TTF_FontHeight(badgeFont);
+            SDL_Rect badge{x + kCellWidth - tw - padX * 2, y + kCellHeight - th - padY * 2, tw + padX * 2, th + padY * 2};
+            SDL_SetRenderDrawColor(r, kYellow.r, kYellow.g, kYellow.b, kYellow.a);
+            SDL_RenderFillRect(r, &badge);
+            drawText(r, badgeFont, label, badge.x + padX, badge.y + padY, kBlack);
+        }
     }
 };
 
@@ -266,14 +284,26 @@ struct Category {
     std::string name;
     std::vector<Entry> entries;
     int col = 0;
+    std::string background, logo;   // optional pictures, from BACKGROUND= and LOGO=
 };
+
+// The first letter an entry sorts under: a-z, or '#' for anything else.
+static char letterOf(const Entry& e) {
+    for (char ch : e.name) {
+        if (std::isalpha((unsigned char)ch)) return (char)std::tolower((unsigned char)ch);
+        if (std::isdigit((unsigned char)ch)) return '#';
+    }
+    return '#';
+}
 
 struct Model {
     std::vector<Category> categories;
     int row = 0;
     int& col() { return categories[row].col; }
     int  col() const { return categories[row].col; }
-    int autoRow = -1, autoCol = -1;
+    std::string autoId;                  // category<TAB>name of the autolaunch entry, if any
+    std::vector<std::string> favourites; // category<TAB>name, in the order they were added
+    std::string favBackground, favLogo;
 
     const Entry* selected() const {
         if (categories.empty()) return nullptr;
@@ -291,7 +321,71 @@ struct Model {
         cat.col = std::clamp(cat.col + dx, 0, last);
     }
 
-    bool isAutoStart(int r, int c) const { return r == autoRow && c == autoCol; }
+    bool isAutoStart(const Entry& e) const { return !autoId.empty() && e.id() == autoId; }
+
+    bool isFavourite(const Entry& e) const {
+        return std::find(favourites.begin(), favourites.end(), e.id()) != favourites.end();
+    }
+
+    bool hasFavouritesRow() const { return !categories.empty() && categories[0].name == kFavouritesName; }
+
+    // Jump within the current row: to the start of the next letter (dir > 0), or to the start of
+    // this letter, or of the previous one if already there (dir < 0).
+    void jumpLetter(int dir) {
+        if (categories.empty()) return;
+        auto& cat = categories[row];
+        const auto& es = cat.entries;
+        int c = cat.col, n = (int)es.size();
+        if (n == 0) return;
+        if (dir > 0) {
+            char cur = letterOf(es[c]);
+            while (c < n - 1 && letterOf(es[c]) == cur) ++c;
+        } else {
+            if (c > 0 && letterOf(es[c - 1]) == letterOf(es[c])) {
+                while (c > 0 && letterOf(es[c - 1]) == letterOf(es[c])) --c;
+            } else if (c > 0) {
+                --c;
+                while (c > 0 && letterOf(es[c - 1]) == letterOf(es[c])) --c;
+            }
+        }
+        cat.col = c;
+    }
+
+    // Rebuild the Favourites row (row 0) from the favourites list, keeping the cursor on the same
+    // entry and row where it can.
+    void rebuildFavourites() {
+        std::string selId = selected() ? selected()->id() : "";
+        std::string selRow = categories.empty() ? "" : categories[row].name;
+        int favCol = hasFavouritesRow() ? categories[0].col : 0;
+        if (hasFavouritesRow()) categories.erase(categories.begin());
+
+        Category fav;
+        fav.name = kFavouritesName;
+        fav.background = favBackground;
+        fav.logo = favLogo;
+        std::vector<std::string> kept;
+        for (const auto& id : favourites) {
+            bool found = false;
+            for (const auto& cat : categories)
+                for (const auto& e : cat.entries)
+                    if (!found && e.id() == id) { fav.entries.push_back(e); found = true; }
+            if (found) kept.push_back(id);   // games no longer on the card stay listed in the file
+        }
+        if (!fav.entries.empty()) {
+            fav.col = std::clamp(favCol, 0, (int)fav.entries.size() - 1);
+            categories.insert(categories.begin(), fav);
+        }
+
+        // put the cursor back
+        row = 0;
+        for (size_t r = 0; r < categories.size(); ++r)
+            if (categories[r].name == selRow) { row = (int)r; break; }
+        if (!selId.empty())
+            for (size_t c = 0; c < categories[row].entries.size(); ++c)
+                if (categories[row].entries[c].id() == selId) { categories[row].col = (int)c; break; }
+        auto& cur = categories[row];
+        cur.col = std::clamp(cur.col, 0, std::max((int)cur.entries.size() - 1, 0));
+    }
 
     bool find(const std::string& category, const std::string& name, int& outRow, int& outCol) const {
         for (size_t r = 0; r < categories.size(); ++r) {
@@ -335,7 +429,9 @@ static void upsert(std::vector<Record>& records, const Record& rec) {
     records.push_back(rec);
 }
 
-static void parseAppsFile(const std::string& path, std::vector<Record>& records) {
+struct Theme { std::string background, logo; };
+
+static void parseAppsFile(const std::string& path, std::vector<Record>& records, std::map<std::string, Theme>& themes) {
     std::ifstream in(path);
     if (!in) return;
 
@@ -369,6 +465,11 @@ static void parseAppsFile(const std::string& path, std::vector<Record>& records)
             a.exts        = splitList(get("ENTRY_EXTENSIONS"));
             a.iconDirs    = splitList(get("ENTRY_ICONS_DIRECTORIES"));
             if (!a.name.empty() && !a.dirs.empty()) upsert(records, rec);
+        } else if (section == "THEME" && !get("NAME").empty()) {
+            // Pictures for a row, by its name; a later file's THEME replaces an earlier one's.
+            Theme& t = themes[get("NAME")];
+            t.background = get("BACKGROUND");
+            t.logo = get("LOGO");
         }
         kv.clear();
     };
@@ -466,19 +567,20 @@ static void addToCategory(std::vector<Category>& cats, const Entry& e) {
         c.entries.push_back(e);
         return;
     }
-    cats.push_back({e.category, {e}});
+    { Category c; c.name = e.category; c.entries.push_back(e); cats.push_back(c); }
 }
 
-static std::vector<Category> loadCatalog() {
+static std::vector<Category> loadCatalog(std::string& favBackground, std::string& favLogo) {
     std::vector<Record> records;
-    for (const char* path : kAppsFiles) parseAppsFile(path, records);
+    std::map<std::string, Theme> themes;
+    for (const char* path : kAppsFiles) parseAppsFile(path, records, themes);
 
     //parse indiviual .puppy files in ~/.local/share/applications
     for (const auto& path : kPuppyFiles) {
         if (!fs::exists(path) || !fs::is_directory(path)) continue;
         for (const auto& entry : fs::directory_iterator(path)) {
             if (entry.path().extension() == ".puppy") {
-                parseAppsFile(entry.path().string(), records);
+                parseAppsFile(entry.path().string(), records, themes);
             }
         }
     }
@@ -491,6 +593,12 @@ static std::vector<Category> loadCatalog() {
             addToCategory(cats, rec.entry);
         }
     }
+    for (auto& c : cats) {
+        auto it = themes.find(c.name);
+        if (it != themes.end()) { c.background = it->second.background; c.logo = it->second.logo; }
+    }
+    auto fav = themes.find(kFavouritesName);
+    if (fav != themes.end()) { favBackground = fav->second.background; favLogo = fav->second.logo; }
     return cats;
 }
 
@@ -518,20 +626,51 @@ static bool readAutoStartId(std::string& category, std::string& name) {
 static void toggleAutoStart(Model& m) {
     const Entry* e = m.selected();
     if (!e) return;
-    if (m.isAutoStart(m.row, m.col())) {
+    if (m.isAutoStart(*e)) {
         clearAutoStart();
-        m.autoRow = m.autoCol = -1;
+        m.autoId.clear();
     } else {
         writeAutoStart(*e);
-        m.autoRow = m.row;
-        m.autoCol = m.col();
+        m.autoId = e->id();
     }
+}
+
+static std::vector<std::string> readFavourites() {
+    std::vector<std::string> out;
+    std::ifstream in(kFavouritesFile);
+    std::string line;
+    while (std::getline(in, line))
+        if (line.find('\t') != std::string::npos) out.push_back(line);
+    return out;
+}
+
+static void writeFavourites(const std::vector<std::string>& favs) {
+    const std::string tmp = std::string(kFavouritesFile) + ".new";
+    {
+        std::ofstream out(tmp);
+        if (!out) return;
+        for (const auto& f : favs) out << f << "\n";
+        if (!out.flush()) return;
+    }
+    std::error_code ec;
+    fs::rename(tmp, kFavouritesFile, ec);
+}
+
+static void toggleFavourite(Model& m) {
+    const Entry* e = m.selected();
+    if (!e) return;
+    const std::string id = e->id();
+    auto it = std::find(m.favourites.begin(), m.favourites.end(), id);
+    if (it != m.favourites.end()) m.favourites.erase(it);
+    else m.favourites.push_back(id);
+    writeFavourites(m.favourites);
+    m.rebuildFavourites();
 }
 
 static void launch(const Model& m, const Entry& e) {
     // Save cursor position to file
     std::ofstream state(kStateFile);
-    if (state) state << e.category << "\n" << e.name << "\n";
+    if (state) state << e.category << "\n" << e.name << "\n" << m.categories[m.row].name << "\n";
 
     std::ostringstream commandStream;
     commandStream << "doas appctl launch-application " << shellQuote(e.command);
@@ -550,6 +689,13 @@ static void restoreCursor(Model& m) {
     if (!in || !std::getline(in, category) || !std::getline(in, name)) return;
     int r, c;
     if (m.find(category, name, r, c)) { m.row = r; m.categories[r].col = c; }
+    // A game launched from the Favourites row goes back there.
+    std::string row;
+    if (std::getline(in, row) && row == kFavouritesName && m.hasFavouritesRow())
+        for (size_t i = 0; i < m.categories[0].entries.size(); ++i)
+            if (m.categories[0].entries[i].category == category && m.categories[0].entries[i].name == name) {
+                m.row = 0; m.categories[0].col = (int)i;
+            }
 }
 
 // SDL_WaitEventTimeout() can't sleep until input arrives on KMSDRM (no WaitEventTimeout in the
@@ -616,6 +762,7 @@ public:
     }
 
     ~Ui() {
+        for (auto& [path, pic] : pictures) if (pic.tex) SDL_DestroyTexture(pic.tex);
         icons.reset();
         if (overlay) SDL_DestroyTexture(overlay);
         for (TTF_Font* f : {uiFont, titleFont, descFont, badgeFont}) if (f) TTF_CloseFont(f);
@@ -633,6 +780,20 @@ public:
         SDL_SetRenderDrawColor(renderer, kClear.r, kClear.g, kClear.b, kClear.a);
         SDL_RenderClear(renderer);
 
+        if (!m.categories.empty()) {
+            Picture bg = picture(m.categories[m.row].background);
+            if (bg.tex) {
+                // cover the screen, cropping the picture's edges rather than squashing it
+                float scale = std::max((float)kScreenW / bg.w, (float)kScreenH / bg.h);
+                SDL_Rect src{0, 0, (int)std::lround(kScreenW / scale), (int)std::lround(kScreenH / scale)};
+                src.x = (bg.w - src.w) / 2;
+                src.y = (bg.h - src.h) / 2;
+                SDL_RenderCopy(renderer, bg.tex, &src, nullptr);
+                SDL_SetRenderDrawColor(renderer, 0, 0, 0, kBackgroundDim);
+                SDL_RenderFillRect(renderer, nullptr);
+            }
+        }
+
         for (int r = 0; r < (int)m.categories.size(); ++r) {
             int y = kSelY + (r - m.row) * kPitchY;
             if (y >= kScreenH || y + kCellHeight <= 0) continue;
@@ -643,7 +804,7 @@ public:
                 int x = kSelX + (c - rowCol) * kPitchX;
                 if (x >= kScreenW || x + kCellWidth <= 0) continue;
                 entries[c].render(renderer, *icons, badgeFont, x, y,
-                                  r == m.row && c == rowCol, m.isAutoStart(r, c));
+                                  r == m.row && c == rowCol, m.isAutoStart(entries[c]), m.isFavourite(entries[c]));
             }
         }
 
@@ -660,11 +821,43 @@ private:
     TTF_Font *uiFont = nullptr, *titleFont = nullptr, *descFont = nullptr, *badgeFont = nullptr;
     std::unique_ptr<IconCache> icons;
 
+    // Backgrounds and logos: few and small, so kept once loaded.
+    struct Picture { SDL_Texture* tex = nullptr; int w = 0, h = 0; };
+    std::map<std::string, Picture> pictures;
+
+    Picture picture(const std::string& path) {
+        if (path.empty()) return {};
+        auto it = pictures.find(path);
+        if (it != pictures.end()) return it->second;
+        Picture p;
+        p.tex = IMG_LoadTexture(renderer, path.c_str());
+        if (p.tex) {
+            SDL_QueryTexture(p.tex, nullptr, nullptr, &p.w, &p.h);
+            SDL_SetTextureBlendMode(p.tex, SDL_BLENDMODE_BLEND);
+        } else {
+            std::cerr << "Warning: could not load " << path << "\n";
+        }
+        pictures[path] = p;
+        return p;
+    }
+
     void drawText_(const Model& m, int battery) {
         const int maxW = kScreenW - 2 * kTextMargin;
 
-        if (!m.categories.empty())
-            drawText(renderer, uiFont, m.categories[m.row].name, kTextMargin, kHeaderTextYMargin, kWhite, maxW);
+        if (!m.categories.empty()) {
+            const Category& cat = m.categories[m.row];
+            Picture logo = picture(cat.logo);
+            if (logo.tex) {
+                // the system's logo in place of its name: as tall as the header text, at most half the width
+                int h = uiFont ? TTF_FontHeight(uiFont) : 26;
+                int w = logo.w * h / logo.h;
+                if (w > kScreenW / 2) { h = h * (kScreenW / 2) / w; w = kScreenW / 2; }
+                SDL_Rect dst{kTextMargin, kHeaderTextYMargin + ((uiFont ? TTF_FontHeight(uiFont) : 26) - h) / 2, w, h};
+                SDL_RenderCopy(renderer, logo.tex, nullptr, &dst);
+            } else {
+                drawText(renderer, uiFont, cat.name, kTextMargin, kHeaderTextYMargin, kWhite, maxW);
+            }
+        }
 
         std::string s;
         if (battery >= 0) {
@@ -694,7 +887,8 @@ private:
     }
 };
 
-enum class Action { None, Up, Down, Left, Right, Launch, ToggleAutoStart };
+enum class Action { None, Up, Down, Left, Right, Launch, ToggleAutoStart, ToggleFavourite,
+                    PrevLetter, NextLetter, PageLeft, PageRight };
 
 static Action actionFromKey(SDL_Keycode k) {
     switch (k) {
@@ -704,12 +898,21 @@ static Action actionFromKey(SDL_Keycode k) {
         case SDLK_RIGHT:  return Action::Right;
         case SDLK_RETURN: return Action::Launch;
         case SDLK_SPACE:  return Action::ToggleAutoStart;
+        case SDLK_f:      return Action::ToggleFavourite;
+        case SDLK_PAGEUP:   return Action::PrevLetter;
+        case SDLK_PAGEDOWN: return Action::NextLetter;
         default:          return Action::None;
     }
 }
 
 static bool isDirection(Action a) {
     return a == Action::Up || a == Action::Down || a == Action::Left || a == Action::Right;
+}
+
+// Actions that repeat while their button is held.
+static bool repeats(Action a) {
+    return isDirection(a) || a == Action::PrevLetter || a == Action::NextLetter ||
+           a == Action::PageLeft || a == Action::PageRight;
 }
 
 static Action actionFromButton(Uint8 b) {
@@ -720,6 +923,9 @@ static Action actionFromButton(Uint8 b) {
         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return Action::Right;
         case SDL_CONTROLLER_BUTTON_A:          return Action::Launch;
         case SDL_CONTROLLER_BUTTON_Y:          return Action::ToggleAutoStart;
+        case SDL_CONTROLLER_BUTTON_X:          return Action::ToggleFavourite;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  return Action::PrevLetter;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return Action::NextLetter;
         default:                               return Action::None;
     }
 }
@@ -745,16 +951,19 @@ static Action actionFromStick(int x, int y, Action current) {
 
 int main() {
     Model model;
-    model.categories = loadCatalog();
+    model.categories = loadCatalog(model.favBackground, model.favLogo);
     if (model.categories.empty()) {
         std::cerr << "No entries found in apps.puppy files!\n";
         return 1;
     }
 
+    model.favourites = readFavourites();
+    model.rebuildFavourites();
+    model.row = model.hasFavouritesRow() && model.categories.size() > 1 ? 1 : 0;  // start on the first system
     restoreCursor(model);
     {
         std::string cat, name;
-        if (readAutoStartId(cat, name)) model.find(cat, name, model.autoRow, model.autoCol);
+        if (readAutoStartId(cat, name)) model.autoId = cat + "\t" + name;
     }
 
     Ui ui;
@@ -773,6 +982,7 @@ int main() {
     Uint32 nextRepeat = 0;
     int stickX = 0, stickY = 0;
     Action stickDir = Action::None;
+    bool trigL = false, trigR = false;
 
     while (running) {
         if (dirty) {
@@ -819,6 +1029,16 @@ int main() {
                     action = actionFromButton(ev.cbutton.button);
                     break;
                 case SDL_CONTROLLERAXISMOTION: {
+                    if (ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+                        bool left = ev.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT;
+                        bool& was = left ? trigL : trigR;
+                        bool now = ev.caxis.value >= kTriggerPress;
+                        Action a = left ? Action::PageLeft : Action::PageRight;
+                        if (now && !was) action = a;
+                        else if (!now && was && held == a) held = Action::None;
+                        was = now;
+                        break;
+                    }
                     if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX)      stickX = ev.caxis.value;
                     else if (ev.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) stickY = ev.caxis.value;
                     else break;
@@ -838,7 +1058,7 @@ int main() {
                     break;
             }
 
-            if (ev.type != SDL_USEREVENT && isDirection(action)) {
+            if (ev.type != SDL_USEREVENT && repeats(action)) {
                 held = action;
                 nextRepeat = SDL_GetTicks() + kRepeatDelayMs;
             }
@@ -849,6 +1069,11 @@ int main() {
                 case Action::Left:  model.move(-1, 0); break;
                 case Action::Right: model.move(1, 0);  break;
                 case Action::ToggleAutoStart: toggleAutoStart(model); break;
+                case Action::ToggleFavourite: held = Action::None; toggleFavourite(model); break;
+                case Action::PrevLetter: model.jumpLetter(-1); break;
+                case Action::NextLetter: model.jumpLetter(1);  break;
+                case Action::PageLeft:  model.move(-kPageJump, 0); break;
+                case Action::PageRight: model.move(kPageJump, 0);  break;
                 case Action::Launch:
                     held = Action::None;
                     if (const Entry* e = model.selected()) {

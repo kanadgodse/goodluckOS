@@ -56,6 +56,18 @@ ENTRY_EXTENSIONS=gba;zip;7z;
 ENTRY_ICONS_DIRECTORIES=/home/player/roms/gba/icons;
 ```
 
+### Row pictures
+A `[THEME]` section gives a row (by its name) a background picture, shown darkened behind the row,
+and a logo shown in place of the row's name. Either key may be left out. `NAME=Favourites` applies
+to the Favourites row.
+
+```ini
+[THEME]
+NAME=Nintendo DS
+BACKGROUND=/home/player/themes/nds-background.jpg
+LOGO=/home/player/themes/nds-logo.png
+```
+
 ---
 
 ## Controls
@@ -64,6 +76,15 @@ ENTRY_ICONS_DIRECTORIES=/home/player/roms/gba/icons;
 | **Navigate Grid** | D-Pad / Left Analog Stick |
 | **Launch App** | **A** Button |
 | **Toggle Autolaunch** | **Y** Button |
+| **Toggle Favourite** | **X** Button |
+| **Previous / Next Letter** | **L1** / **R1** |
+| **Jump 10 Entries Back / Forward** | **L2** / **R2** |
+
+Buttons are named as SDL's game controller names them (by position, as on an Xbox pad: **Y** is the
+top face button, **X** the left one).
+
+Favourited entries are listed in a **Favourites** row above the others. The list is kept in
+`/home/player/favourites`, one `category<TAB>name` per line.
 
 ---
 
