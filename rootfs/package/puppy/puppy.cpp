@@ -90,6 +90,14 @@ struct Osd {
 };
 static Osd gOsd;
 
+// A selected game's name too long for its line scrolls: it waits, scrolls to its end, waits and
+// starts over. While it scrolls the main loop redraws kMarqueeFrameMs apart, copying the rest of
+// the screen from a texture (see Ui::render), which costs about 1% of a core on the A33.
+constexpr Uint32 kMarqueePauseMs = 1500;
+constexpr int    kMarqueeSpeed   = 50;   // pixels per second
+constexpr Uint32 kMarqueeFrameMs = 40;
+static bool gMarqueeActive = false;
+
 constexpr int kScreenW              = 640;
 constexpr int kScreenH              = 480;
 
@@ -908,6 +916,8 @@ public:
         for (auto& [path, pic] : pictures) if (pic.tex) SDL_DestroyTexture(pic.tex);
         icons.reset();
         if (overlay) SDL_DestroyTexture(overlay);
+        if (titleTex) SDL_DestroyTexture(titleTex);
+        if (sceneTex) SDL_DestroyTexture(sceneTex);
         for (TTF_Font* f : {uiFont, titleFont, descFont, badgeFont}) if (f) TTF_CloseFont(f);
         if (renderer) SDL_DestroyRenderer(renderer);
         if (window) SDL_DestroyWindow(window);
@@ -919,7 +929,34 @@ public:
 
     bool ok() const { return ok_; }
 
-    void render(const Model& m, int battery) {
+    // full: redraw everything. Otherwise only what changes on its own (the scrolling title, the
+    // volume bar) over the rest of the screen as last drawn, which is kept in sceneTex.
+    void render(const Model& m, int battery, bool full = true) {
+        if (!sceneTex && SDL_RenderTargetSupported(renderer)) {
+            sceneTex = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, kScreenW, kScreenH);
+            full = true;
+        }
+        if (!sceneTex) full = true;
+        if (full) {
+            if (sceneTex) SDL_SetRenderTarget(renderer, sceneTex);
+            renderScene(m, battery);
+            if (sceneTex) SDL_SetRenderTarget(renderer, nullptr);
+        }
+        if (sceneTex) {
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+            SDL_RenderClear(renderer);
+            SDL_RenderCopy(renderer, sceneTex, nullptr, nullptr);
+        }
+        if (titleShown) drawTitleNow(sceneTex != nullptr);
+        if (gKb.open) drawKeyboard(m);
+        if (gOsd.visible()) drawOsd();
+        SDL_RenderPresent(renderer);
+    }
+
+private:
+    SDL_Texture* sceneTex = nullptr;
+
+    void renderScene(const Model& m, int battery) {
         SDL_SetRenderDrawColor(renderer, kClear.r, kClear.g, kClear.b, kClear.a);
         SDL_RenderClear(renderer);
 
@@ -953,17 +990,55 @@ public:
 
         if (overlay) SDL_RenderCopy(renderer, overlay, nullptr, nullptr);
         drawText_(m, battery);
-        if (gKb.open) drawKeyboard(m);
-        if (gOsd.visible()) drawOsd();
-        SDL_RenderPresent(renderer);
     }
 
-private:
     void fill(int x, int y, int w, int h, Uint8 r, Uint8 g, Uint8 b) {
         SDL_Rect rc{x, y, w, h};
         SDL_SetRenderDrawColor(renderer, r, g, b, 255);
         SDL_RenderFillRect(renderer, &rc);
     }
+    // The selected game's name: noted here while the scene is drawn, and drawn by
+    // drawTitleNow() over it, scrolling when it is wider than avail.
+    void drawTitle(const std::string& name, int x, int y, int avail) {
+        titleShown = true; titleX = x; titleY = y; titleAvail = avail;
+        if (name != titleText) {
+            if (titleTex) SDL_DestroyTexture(titleTex);
+            titleTex = nullptr; titleW = titleH = 0;
+            titleText = name;
+            titleSince = SDL_GetTicks();
+            if (SDL_Surface* s = TTF_RenderUTF8_Blended(titleFont, name.c_str(), kWhite)) {
+                titleTex = SDL_CreateTextureFromSurface(renderer, s);
+                if (titleTex) SDL_SetTextureBlendMode(titleTex, SDL_BLENDMODE_BLEND);
+                titleW = s->w; titleH = s->h;
+                SDL_FreeSurface(s);
+            }
+        }
+    }
+    void drawTitleNow(bool canScroll) {
+        const int x = titleX, y = titleY, avail = titleAvail;
+        if (!titleTex) return;
+        int off = 0;
+        gMarqueeActive = false;
+        const Uint32 dist = titleW > avail ? titleW - avail : 0, scrollMs = dist * 1000 / kMarqueeSpeed;
+        const Uint32 cycle = kMarqueePauseMs + scrollMs + kMarqueePauseMs, age = SDL_GetTicks() - titleSince;
+        if (dist && canScroll) {
+            gMarqueeActive = true;
+            const Uint32 t = age % cycle;
+            off = t < kMarqueePauseMs ? 0
+                : t < kMarqueePauseMs + scrollMs ? (int)((t - kMarqueePauseMs) * kMarqueeSpeed / 1000)
+                : (int)dist;
+        }
+        int w = std::min(titleW, avail);
+        SDL_Rect src{off, 0, w, titleH}, dst{x, y, w, titleH};
+        SDL_RenderCopy(renderer, titleTex, &src, &dst);
+    }
+    std::string titleText;
+    bool titleShown = false;
+    int titleX = 0, titleY = 0, titleAvail = 0;
+    SDL_Texture* titleTex = nullptr;
+    int titleW = 0, titleH = 0;
+    Uint32 titleSince = 0;
+
     void drawKeyboard(const Model& m) {
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         SDL_Rect all{0, 0, kScreenW, kScreenH};
@@ -1079,6 +1154,8 @@ private:
         }
         drawText(renderer, uiFont, s, kScreenW - kTextMargin - textWidth(uiFont, s), kHeaderTextYMargin, kWhite);
 
+        gMarqueeActive = false;
+        titleShown = false;
         const Entry* e = m.selected();
         if (!e) return;
 
@@ -1094,7 +1171,7 @@ private:
         }
         if (titleFont) {
             int titleH = TTF_FontHeight(titleFont);
-            drawText(renderer, titleFont, e->shown(), kTextMargin, bottom - descH - titleH, kWhite, maxW - 142);
+            drawTitle(e->shown(), kTextMargin, bottom - descH - titleH, maxW - 142);
         }
     }
 };
@@ -1201,12 +1278,16 @@ int main() {
     Action stickDir = Action::None;
     bool trigL = false, trigR = false;
     bool osdShown = false;
+    bool redrawTop = false;   // only the scrolling title / volume bar changed
 
     while (running) {
         if (dirty) {
             shownBattery = readBattery();
             ui.render(model, shownBattery);
-            dirty = false;
+            dirty = redrawTop = false;
+        } else if (redrawTop) {
+            ui.render(model, shownBattery, false);
+            redrawTop = false;
         }
 
         Uint32 now = SDL_GetTicks();
@@ -1215,6 +1296,7 @@ int main() {
         if (held != Action::None)
             timeout = std::min(timeout, (int)std::max<Sint32>(0, (Sint32)(nextRepeat - now)));
         if (osdShown) timeout = std::min(timeout, 100);   // to take the bar down on time
+        if (gMarqueeActive && !gKb.open) timeout = std::min(timeout, (int)kMarqueeFrameMs);
 
         SDL_Event ev;
         if (!waitEvent(&ev, timeout)) {
@@ -1223,7 +1305,8 @@ int main() {
                 ev.type = SDL_USEREVENT;
                 nextRepeat = now + kRepeatRateMs;
             } else {
-                if (gOsd.visible() || osdShown) { osdShown = gOsd.visible(); dirty = true; continue; }
+                if (gOsd.visible() || osdShown) { osdShown = gOsd.visible(); redrawTop = true; continue; }
+                if (gMarqueeActive && !gKb.open) { redrawTop = true; continue; }
                 lastActivity = now;
                 if (readBattery() != shownBattery) dirty = true;
                 continue;
