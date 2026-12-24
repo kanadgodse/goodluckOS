@@ -10,3 +10,6 @@ case "$1" in
 esac
 
 echo "$new" > "$BL/brightness"
+
+# On-screen bar (drawn by glos-osd.so in the running app, and by Puppy)
+echo "brightness $((new * 100 / max))" > /dev/shm/glos-osd.tmp && mv /dev/shm/glos-osd.tmp /dev/shm/glos-osd

@@ -16,6 +16,9 @@
 #include <string>
 #include <vector>
 
+#include <sys/stat.h>
+#include <time.h>
+
 namespace fs = std::filesystem;
 
 static const char* kFontFile      = "/usr/share/fonts/Inter_24pt-Medium.ttf";
@@ -26,6 +29,34 @@ static const char* kStateFile     = "/dev/shm/launcher_state";
 static const char* kAutoStartFile = "/home/player/autolaunch";
 static const char* kFavouritesFile = "/home/player/favourites";
 static const char* kFavouritesName = "Favourites";
+static const char* kOsdFile        = "/dev/shm/glos-osd";   // written by volstep.sh / brightstep.sh
+constexpr double kOsdShowSeconds   = 1.5;
+
+// The volume / brightness bar: the launcher draws it itself, as glos-osd.so does in apps.
+struct Osd {
+    std::string what;
+    int pct = 0;
+    struct timespec mtime{};
+
+    // Re-reads the file if it changed. Returns true when it did.
+    bool poll() {
+        struct stat st;
+        if (stat(kOsdFile, &st)) return false;
+        if (st.st_mtim.tv_sec == mtime.tv_sec && st.st_mtim.tv_nsec == mtime.tv_nsec) return false;
+        mtime = st.st_mtim;
+        std::ifstream in(kOsdFile);
+        if (!(in >> what >> pct)) what.clear();
+        pct = std::max(0, std::min(100, pct));
+        return true;
+    }
+    bool visible() const {
+        if (what.empty()) return false;
+        struct timespec now; clock_gettime(CLOCK_REALTIME, &now);
+        double age = (now.tv_sec - mtime.tv_sec) + (now.tv_nsec - mtime.tv_nsec) / 1e9;
+        return age >= -1 && age <= kOsdShowSeconds;
+    }
+};
+static Osd gOsd;
 
 constexpr int kScreenW              = 640;
 constexpr int kScreenH              = 480;
@@ -748,6 +779,7 @@ static bool waitEvent(SDL_Event* ev, int timeoutMs) {
     const Uint32 end = SDL_GetTicks() + timeoutMs;
     for (;;) {
         if (SDL_PollEvent(ev)) return true;
+        if (gOsd.poll()) return false;   // volume/brightness changed: redraw for the bar
         const Sint32 left = (Sint32)(end - SDL_GetTicks());
         if (left <= 0) return false;
         SDL_Delay(std::min<Uint32>(left, kInputPollMs));
@@ -853,10 +885,41 @@ public:
 
         if (overlay) SDL_RenderCopy(renderer, overlay, nullptr, nullptr);
         drawText_(m, battery);
+        if (gOsd.visible()) drawOsd();
         SDL_RenderPresent(renderer);
     }
 
 private:
+    void fill(int x, int y, int w, int h, Uint8 r, Uint8 g, Uint8 b) {
+        SDL_Rect rc{x, y, w, h};
+        SDL_SetRenderDrawColor(renderer, r, g, b, 255);
+        SDL_RenderFillRect(renderer, &rc);
+    }
+    // Same look as glos-osd.so: [icon] [20-step bar] [percent] near the bottom.
+    void drawOsd() {
+        const int pw = 300, ph = 34, px = (kScreenW - pw) / 2, py = kScreenH - ph - 24, pct = gOsd.pct;
+        fill(px, py, pw, ph, 20, 20, 20);
+        int ix = px + 10, iy = py + 8;
+        if (gOsd.what == "brightness") {
+            fill(ix + 5, iy + 5, 8, 8, 255, 217, 51);
+            fill(ix + 8, iy, 2, 3, 255, 217, 51); fill(ix + 8, iy + 15, 2, 3, 255, 217, 51);
+            fill(ix, iy + 8, 3, 2, 255, 217, 51); fill(ix + 15, iy + 8, 3, 2, 255, 217, 51);
+        } else {
+            fill(ix, iy + 6, 5, 6, 255, 255, 255);
+            fill(ix + 5, iy + 3, 3, 12, 255, 255, 255);
+            fill(ix + 8, iy, 3, 18, 255, 255, 255);
+            if (pct == 0) fill(ix + 13, iy + 8, 6, 2, 255, 77, 77);
+            else { fill(ix + 13, iy + 6, 2, 6, 255, 255, 255); if (pct > 50) fill(ix + 17, iy + 3, 2, 12, 255, 255, 255); }
+        }
+        const int bx = px + 36, by = py + 10, steps = 20, sw = 9, gap = 2, lit = (pct * steps + 50) / 100;
+        for (int i = 0; i < steps; i++) {
+            if (i < lit) fill(bx + i * (sw + gap), by, sw, 14, 77, 217, 102);
+            else         fill(bx + i * (sw + gap), by, sw, 14, 64, 64, 64);
+        }
+        std::string label = std::to_string(pct);
+        if (uiFont) drawText(renderer, uiFont, label, px + pw - 10 - textWidth(uiFont, label), py + (ph - TTF_FontHeight(uiFont)) / 2, kWhite);
+    }
+
     bool sdlUp = false, ok_ = false;
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
@@ -1026,6 +1089,7 @@ int main() {
     int stickX = 0, stickY = 0;
     Action stickDir = Action::None;
     bool trigL = false, trigR = false;
+    bool osdShown = false;
 
     while (running) {
         if (dirty) {
@@ -1039,6 +1103,7 @@ int main() {
         int timeout = elapsed >= kIdleCheckMs ? 0 : (int)(kIdleCheckMs - elapsed);
         if (held != Action::None)
             timeout = std::min(timeout, (int)std::max<Sint32>(0, (Sint32)(nextRepeat - now)));
+        if (osdShown) timeout = std::min(timeout, 100);   // to take the bar down on time
 
         SDL_Event ev;
         if (!waitEvent(&ev, timeout)) {
@@ -1047,6 +1112,7 @@ int main() {
                 ev.type = SDL_USEREVENT;
                 nextRepeat = now + kRepeatRateMs;
             } else {
+                if (gOsd.visible() || osdShown) { osdShown = gOsd.visible(); dirty = true; continue; }
                 lastActivity = now;
                 if (readBattery() != shownBattery) dirty = true;
                 continue;

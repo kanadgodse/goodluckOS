@@ -15,3 +15,6 @@ if [ "$new" -eq 0 ]; then
 else
     amixer -q -c "$CARD" sset "$CONTROL" "${new}%" unmute
 fi
+
+# On-screen bar (drawn by glos-osd.so in the running app, and by Puppy)
+echo "volume $new" > /dev/shm/glos-osd.tmp && mv /dev/shm/glos-osd.tmp /dev/shm/glos-osd

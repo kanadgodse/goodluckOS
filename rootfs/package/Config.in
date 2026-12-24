@@ -12,4 +12,5 @@ source "../package/credits/Config.in"
 source "../package/glos-setup/Config.in"
 source "../package/dsperate/Config.in"
 source "../package/drastic-helpers/Config.in"
+source "../package/glos-osd/Config.in"
 endmenu
