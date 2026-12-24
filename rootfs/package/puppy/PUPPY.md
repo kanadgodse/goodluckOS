@@ -56,6 +56,11 @@ ENTRY_EXTENSIONS=gba;zip;7z;
 ENTRY_ICONS_DIRECTORIES=/home/player/roms/gba/icons;
 ```
 
+Add `ENTRY_NAMES=gamelist` to show each game under the `<name>` an EmulationStation
+`gamelist.xml` in its directory gives it, instead of its file name. This is useful for arcade
+games, whose files have short names like `aladbl.zip`. Games keep their file name for cover art
+and favourites, and a game the gamelist doesn't list is shown under its file name.
+
 ### Row pictures
 A `[THEME]` section gives a row (by its name) a background picture, shown darkened behind the row,
 and a logo shown in place of the row's name. Either key may be left out. `NAME=Favourites` applies

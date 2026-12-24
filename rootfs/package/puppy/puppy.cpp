@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -231,8 +232,10 @@ struct Entry {
     bool terminal;
     std::string command;
     std::string iconPath;
+    std::string title;   // shown instead of name when set (from a gamelist.xml)
 
     std::string id() const { return category + "\t" + name; }
+    const std::string& shown() const { return title.empty() ? name : title; }
 
     void render(SDL_Renderer* r, IconCache& icons, TTF_Font* badgeFont, int x, int y, bool selected, bool autostart, bool favourite) const {
         SDL_Rect cell{x, y, kCellWidth, kCellHeight};
@@ -289,7 +292,7 @@ struct Category {
 
 // The first letter an entry sorts under: a-z, or '#' for anything else.
 static char letterOf(const Entry& e) {
-    for (char ch : e.name) {
+    for (char ch : e.shown()) {
         if (std::isalpha((unsigned char)ch)) return (char)std::tolower((unsigned char)ch);
         if (std::isdigit((unsigned char)ch)) return '#';
     }
@@ -405,6 +408,7 @@ struct Model {
 struct Archive {
     std::string name, description, command, defaultIcon;
     std::vector<std::string> dirs, exts, iconDirs;
+    bool gamelistNames = false;
 };
 
 struct Record {
@@ -464,6 +468,7 @@ static void parseAppsFile(const std::string& path, std::vector<Record>& records,
             a.dirs        = splitList(get("ENTRY_DIRECTORIES"));
             a.exts        = splitList(get("ENTRY_EXTENSIONS"));
             a.iconDirs    = splitList(get("ENTRY_ICONS_DIRECTORIES"));
+            a.gamelistNames = lower(get("ENTRY_NAMES")) == "gamelist";
             if (!a.name.empty() && !a.dirs.empty()) upsert(records, rec);
         } else if (section == "THEME" && !get("NAME").empty()) {
             // Pictures for a row, by its name; a later file's THEME replaces an earlier one's.
@@ -520,6 +525,40 @@ static std::string findArchiveIcon(const Archive& a, const std::string& stem) {
     return a.defaultIcon;
 }
 
+// File name -> <name> from an EmulationStation gamelist.xml in dir, if there is one.
+static std::map<std::string, std::string> readGamelist(const std::string& dir) {
+    std::map<std::string, std::string> names;
+    std::ifstream in(dir + "/gamelist.xml");
+    if (!in) return names;
+    std::stringstream ss; ss << in.rdbuf();
+    const std::string xml = ss.str();
+    auto tag = [](const std::string& block, const char* t) {
+        std::string open = std::string("<") + t + ">", close = std::string("</") + t + ">";
+        size_t a = block.find(open);
+        if (a == std::string::npos) return std::string();
+        a += open.size();
+        size_t b = block.find(close, a);
+        return b == std::string::npos ? std::string() : block.substr(a, b - a);
+    };
+    auto unescape = [](std::string v) {
+        static const std::pair<const char*, const char*> ents[] = {
+            {"&lt;", "<"}, {"&gt;", ">"}, {"&quot;", "\""}, {"&apos;", "'"}, {"&#39;", "'"}, {"&amp;", "&"}};
+        for (const auto& e : ents)
+            for (size_t i; (i = v.find(e.first)) != std::string::npos;) v.replace(i, strlen(e.first), e.second);
+        return v;
+    };
+    for (size_t pos = 0; (pos = xml.find("<game", pos)) != std::string::npos;) {
+        size_t end = xml.find("</game>", pos);
+        if (end == std::string::npos) break;
+        const std::string block = xml.substr(pos, end - pos);
+        pos = end;
+        std::string path = unescape(tag(block, "path")), name = unescape(tag(block, "name"));
+        if (path.empty() || name.empty()) continue;
+        names[fs::path(path).filename().string()] = name;
+    }
+    return names;
+}
+
 static std::vector<Entry> expandArchive(const Archive& a) {
     std::vector<std::string> exts;
     for (auto e : a.exts) {
@@ -529,6 +568,8 @@ static std::vector<Entry> expandArchive(const Archive& a) {
 
     std::vector<Entry> out;
     for (const auto& dir : a.dirs) {
+        std::map<std::string, std::string> titles;
+        if (a.gamelistNames) titles = readGamelist(dir);
         std::error_code ec;
         for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code ec2;
@@ -548,12 +589,14 @@ static std::vector<Entry> expandArchive(const Archive& a) {
             e.command     = buildArchiveCommand(a.command, p.string());
             e.terminal    = false;
             e.iconPath    = findArchiveIcon(a, e.name);
+            auto t = titles.find(p.filename().string());
+            if (t != titles.end() && t->second != e.name) e.title = t->second;
             out.push_back(std::move(e));
         }
     }
 
     std::sort(out.begin(), out.end(), [](const Entry& l, const Entry& r) {
-        return lower(l.name) < lower(r.name);
+        return lower(l.shown()) < lower(r.shown());
     });
     return out;
 }
@@ -882,7 +925,7 @@ private:
         }
         if (titleFont) {
             int titleH = TTF_FontHeight(titleFont);
-            drawText(renderer, titleFont, e->name, kTextMargin, bottom - descH - titleH, kWhite, maxW - 142);
+            drawText(renderer, titleFont, e->shown(), kTextMargin, bottom - descH - titleH, kWhite, maxW - 142);
         }
     }
 };
