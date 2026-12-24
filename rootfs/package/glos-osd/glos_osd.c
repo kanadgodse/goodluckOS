@@ -214,8 +214,11 @@ static void render_text(const char* s) {
     int n = (int)strlen(s);
     text_w = n * FONT_W + 8;
     if (text_w > TEX_W) text_w = TEX_W;
-    for (int y = 0; y < TEX_H; y++)            /* translucent black backing */
-        for (int x = 0; x < text_w; x++) pixels[(y * TEX_W + x) * 4 + 3] = 170;
+    /* Opaque black backing: the whole box is repainted each frame. With a translucent
+     * one, games that don't clear the screen (Doom 64 on Rice) kept faded copies of the
+     * old text in each buffer, and the buffers taking turns made the text flash. */
+    for (int y = 0; y < TEX_H; y++)
+        for (int x = 0; x < text_w; x++) pixels[(y * TEX_W + x) * 4 + 3] = 255;
     for (int i = 0; i < n; i++) {
         unsigned c = (unsigned char)s[i];
         if (c < 32 || c > 126) c = '?';
