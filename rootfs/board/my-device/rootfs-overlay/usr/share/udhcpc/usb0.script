@@ -34,6 +34,8 @@ case "$1" in
         for r in $router; do ip route add default via "$r" dev "$interface" && break; done
         drop_dns
         for d in $dns; do echo "nameserver $d # $interface" >> $RESOLV; done
+        # with internet, set the clock (it starts from 1970 if it was never set)
+        [ "$1" = bound ] && [ -n "$router" ] && /usr/local/bin/timesync.sh </dev/null >/dev/null 2>&1 &
         ;;
 esac
 exit 0
