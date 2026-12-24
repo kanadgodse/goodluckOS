@@ -6,7 +6,7 @@ An uncompromisingly fast, small, modern, and feature-rich custom firmware for A2
 > - Build your image with [this fork's Firmware Builder](https://kanadgodse.github.io/goodluckOS/download.html), which uses the [K36 base image release](https://github.com/kanadgodse/goodluckOS/releases/tag/k36-0.1.0).
 > - **A33 units only** (script.bin `machine = parrot`). It won't run on the A23 K36.
 > - **Keep your stock card, or a full image of it.** The stock system lives on that card.
-> - See [K36.md](K36.md) for what works, the controls, and how to bring over DraStic and the stock theme. Discussion: [issue #152](https://github.com/CodeZombie/goodluckOS/issues/152).
+> - See [K36.md](K36.md) for what works, what's new, the controls, and how to bring over DraStic, the N64 emulator and the stock theme. Discussion: [issue #152](https://github.com/CodeZombie/goodluckOS/issues/152).
 >
 > For everything else, use the official [goodluckOS](https://github.com/CodeZombie/goodluckOS).
 
@@ -53,10 +53,11 @@ Hotkeys are quick button-combos that you can press from anywhere to perform some
 
 | Buttons | Action |
 | ------- | ------- |
-| FN + VOL UP/DOWN | Adjust screen brightness |
+| VOL UP/DOWN | Adjust the volume (a bar shows the level) |
+| FN + VOL UP/DOWN | Adjust screen brightness (a bar shows the level) |
 | FN + DOWN | Toggle between speaker and headphone audio output |
-| FN + UP | View live CPU/FPS stats |
-| START + SELECT | Gracefully exit the current application | 
+| FN + UP | Show or hide a stats line in games: FPS, CPU load, GPU clock, RAM use, SoC temperature |
+| START + SELECT | Exit the current application, in either press order. Apps that handle it get 1.5 s to save and quit first; anything else is then closed |
 | FN + START + SELECT | Kill (-9) the current application |
 | POWER (short press) | Turns off the screen |
 
