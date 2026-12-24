@@ -3,7 +3,7 @@ An uncompromisingly fast, small, modern, and feature-rich custom firmware for A2
 
 > [!NOTE]
 > **This is an unofficial fork that adds the Gaminja K36 with an Allwinner A33** (a "fake R36S" sold with a Batocera-style system). The K36 work is on the [`gaminja-k36`](https://github.com/kanadgodse/goodluckOS/tree/gaminja-k36) branch. It's experimental and has been tested on one unit.
-> - Build your image with [this fork's Firmware Builder](https://kanadgodse.github.io/goodluckOS/download.html), which uses the [K36 base image release](https://github.com/kanadgodse/goodluckOS/releases/tag/k36-0.1.0).
+> - Build your image with [this fork's Firmware Builder](https://kanadgodse.github.io/goodluckOS/download.html), which uses the [K36 base image release](https://github.com/kanadgodse/goodluckOS/releases/tag/k36-0.2.0).
 > - **A33 units only** (script.bin `machine = parrot`). It won't run on the A23 K36.
 > - **Keep your stock card, or a full image of it.** The stock system lives on that card.
 > - See [K36.md](K36.md) for what works, what's new, the controls, and how to bring over DraStic, the N64 emulator and the stock theme. Discussion: [issue #152](https://github.com/CodeZombie/goodluckOS/issues/152).
