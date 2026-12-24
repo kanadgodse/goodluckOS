@@ -34,9 +34,9 @@ COMMAND=retroarch -L /usr/lib/libretro/fceumm_libretro.so %s
 [ARCHIVE]
 NAME=Super Nintendo
 Description=SNES
-ENTRY_DIRECTORIES=/media/external/roms/sfc
+ENTRY_DIRECTORIES=/media/external/roms/sfc;/media/external/roms/snes
 ENTRY_EXTENSIONS=sfc;smc;zip
-ENTRY_ICONS_DIRECTORIES=/media/external/roms/sfc/icons;/media/external/roms/sfc/downloaded_images
+ENTRY_ICONS_DIRECTORIES=/media/external/roms/sfc/icons;/media/external/roms/sfc/downloaded_images;/media/external/roms/snes/icons;/media/external/roms/snes/downloaded_images
 DEFAULT_ICON=/usr/share/icons/snes.png
 COMMAND=retroarch -L /usr/lib/libretro/snes9x2005_libretro.so %s
 
@@ -99,18 +99,20 @@ NAME=Arcade (FinalBurn Neo)
 Description=Arcade: CPS1, CPS2, CPS3, Neo Geo and more
 ENTRY_DIRECTORIES=/home/player/roms/arcade;/media/external/roms/arcade;/media/external/roms/fbneo;/media/external/roms/cps1;/media/external/roms/cps2;/media/external/roms/cps3;/media/external/roms/neogeo
 ENTRY_EXTENSIONS=zip
+ENTRY_NAMES=gamelist
 ENTRY_ICONS_DIRECTORIES=/home/player/roms/arcade/icons;/media/external/roms/arcade/icons;/media/external/roms/arcade/downloaded_images;/media/external/roms/fbneo/icons;/media/external/roms/fbneo/downloaded_images;/media/external/roms/cps1/icons;/media/external/roms/cps1/downloaded_images;/media/external/roms/cps2/icons;/media/external/roms/cps2/downloaded_images;/media/external/roms/cps3/icons;/media/external/roms/cps3/downloaded_images;/media/external/roms/neogeo/icons;/media/external/roms/neogeo/downloaded_images
 DEFAULT_ICON=/usr/share/icons/retroarch.png
-COMMAND=retroarch -L /home/player/cores/fbneo_libretro.so %s
+COMMAND=retroarch -L /home/player/cores/fbneo-plus_libretro.so %s
 
 [ARCHIVE]
-NAME=Arcade (MAME 2003-Plus)
-Description=Arcade: MAME 2003-Plus romset
-ENTRY_DIRECTORIES=/home/player/roms/mame2003;/media/external/roms/mame2003
+NAME=Arcade (MAME 2010)
+Description=Arcade: MAME 2010 (0.139) romset, as on the stock system
+ENTRY_DIRECTORIES=/home/player/roms/mame2003;/media/external/roms/mame2003;/media/external/roms/mame
 ENTRY_EXTENSIONS=zip
-ENTRY_ICONS_DIRECTORIES=/home/player/roms/mame2003/icons;/media/external/roms/mame2003/icons;/media/external/roms/mame2003/downloaded_images
+ENTRY_NAMES=gamelist
+ENTRY_ICONS_DIRECTORIES=/home/player/roms/mame2003/icons;/media/external/roms/mame2003/icons;/media/external/roms/mame2003/downloaded_images;/media/external/roms/mame/icons;/media/external/roms/mame/downloaded_images
 DEFAULT_ICON=/usr/share/icons/retroarch.png
-COMMAND=retroarch -L /home/player/cores/mame2003_plus_libretro.so %s
+COMMAND=retroarch -L /home/player/cores/mame2010_libretro.so %s
 
 [ARCHIVE]
 NAME=Nintendo DS
@@ -123,12 +125,12 @@ COMMAND=sh /usr/share/drastic-helpers/launch.sh %s
 
 [ARCHIVE]
 NAME=Nintendo 64
-Description=Nintendo 64 (ParaLLEl N64)
+Description=Nintendo 64 (mupen64plus)
 ENTRY_DIRECTORIES=/home/player/roms/n64;/media/external/roms/n64
 ENTRY_EXTENSIONS=n64;z64;v64
 ENTRY_ICONS_DIRECTORIES=/home/player/roms/n64/icons;/media/external/roms/n64/icons;/media/external/roms/n64/downloaded_images
 DEFAULT_ICON=/usr/share/icons/retroarch.png
-COMMAND=retroarch -L /home/player/cores/parallel_n64_libretro.so %s
+COMMAND=sh /home/player/mupen64plus/launch.sh %s
 
 [ARCHIVE]
 NAME=Dreamcast

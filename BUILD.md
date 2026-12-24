@@ -81,7 +81,7 @@ To swap only the kernel on a card that already has goodluckOS for the K36, mount
 The port labelled DC is the USB device port: serial console, MTP, USB networking, and FEL. The port labelled OTG is a USB host port.
 
 ### Bringing over DraStic, cores, BIOS and the stock theme
-goodluckOS doesn't ship DraStic (Nintendo DS), an N64 or Dreamcast core that runs on this GPU, BIOS files, or the stock theme's pictures, but the K36's stock card has them all. `tools/k36-import-stock.sh` copies them from your own stock card, or a full image of it, into goodluckOS's HOME. It also adds the K36's systems to the launcher (games on the stock card in TF1, with its folder names and cover art), sets the stock hotkeys in RetroArch (Select with R1/L1 to save/load a state, Start to exit, R2 to fast-forward, L2 to rewind), and downloads four cores goodluckOS doesn't build (FinalBurn Neo, MAME 2003-Plus, PC Engine, Neo Geo Pocket) from the libretro buildbot:
+goodluckOS doesn't ship DraStic (Nintendo DS), an N64 emulator or Dreamcast core that runs on this GPU, the stock system's arcade cores (FBNeo-Plus, MAME 2010), BIOS files, or the stock theme's pictures, but the K36's stock card has them all. `tools/k36-import-stock.sh` copies them from your own stock card, or a full image of it, into goodluckOS's HOME. It also adds the K36's systems to the launcher (games on the stock card in TF1, with its folder names and cover art), sets the stock hotkeys in RetroArch (Select with R1/L1 to save/load a state, Start to exit, R2 to fast-forward, L2 to rewind), and downloads two cores the stock system doesn't have (PC Engine, Neo Geo Pocket) from the libretro buildbot:
 ```
 tools/k36-import-stock.sh /path/to/stock.img /media/$USER/HOME
 ```

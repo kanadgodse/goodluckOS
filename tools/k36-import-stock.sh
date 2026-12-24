@@ -1,11 +1,12 @@
 #!/bin/bash
 # Bring over, from a Gaminja K36's own stock card, what goodluckOS doesn't ship:
-#   DraStic (Nintendo DS) and its BIOS, the N64 and Dreamcast cores, the BIOS files
-#   RetroArch needs, and the stock theme's system pictures; add the K36's systems
-#   (games on the stock card in TF1) to the launcher; and set the stock hotkeys in
-#   RetroArch (Select + R1/L1 save/load state, + Start exit, + R2 fast forward).
-# Also downloads four cores goodluckOS doesn't build (FinalBurn Neo, MAME 2003-Plus,
-# PC Engine, Neo Geo Pocket) from the libretro buildbot, unless --no-download.
+#   DraStic (Nintendo DS) and its BIOS, the standalone mupen64plus (N64), the
+#   Dreamcast, FBNeo-Plus and MAME 2010 cores, the BIOS files RetroArch needs, and the
+#   stock theme's system pictures; add the K36's systems (games on the stock card in
+#   TF1) to the launcher; and set the stock hotkeys in RetroArch (Select + R1/L1
+#   save/load state, + Start exit, + R2 fast forward).
+# Also downloads two cores the stock system doesn't have (PC Engine, Neo Geo Pocket)
+# from the libretro buildbot, unless --no-download.
 #
 # Usage: tools/k36-import-stock.sh [--no-download] STOCK HOME
 #   STOCK  the stock card (e.g. /dev/sdb) or a full image of it (e.g. stock.img)
@@ -18,7 +19,7 @@ set -euo pipefail
 
 DOWNLOAD=1
 [ "${1:-}" = "--no-download" ] && { DOWNLOAD=0; shift; }
-[ $# -eq 2 ] || { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+[ $# -eq 2 ] || { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 STOCK=$1 HOME_DIR=${2%/}
 HERE=$(cd "$(dirname "$0")" && pwd)
 [ -d "$HOME_DIR" ] && [ -w "$HOME_DIR" ] || { echo "Not a writable folder: $HOME_DIR" >&2; exit 1; }
@@ -29,8 +30,8 @@ cleanup() {
     for d in "${MOUNTS[@]}"; do udisksctl unmount -b "$d" --no-user-interaction >/dev/null 2>&1 || true; done
     if [ -n "$LOOP" ]; then
         # the desktop may have mounted the image's other partitions when it appeared
-        for d in $(lsblk -lnpo NAME "$LOOP" | tail -n +2); do
-            [ -n "$(lsblk -no MOUNTPOINT "$d")" ] && udisksctl unmount -b "$d" --no-user-interaction >/dev/null 2>&1
+        for d in $(lsblk -lnpo NAME "$LOOP" 2>/dev/null | tail -n +2); do
+            [ -n "$(lsblk -no MOUNTPOINT "$d" 2>/dev/null)" ] && udisksctl unmount -b "$d" --no-user-interaction >/dev/null 2>&1
         done
         udisksctl loop-delete -b "$LOOP" --no-user-interaction >/dev/null 2>&1 || true
     fi
@@ -88,12 +89,14 @@ done
 # its config comes from /usr/share/drastic-helpers on first launch
 
 echo "Cores:"
-for c in parallel_n64 flycast_xtreme; do
+# Dreamcast, and the arcade cores the stock system used: FBNeo-Plus for arcade/CPS/Neo Geo,
+# MAME 2010 for its mame and mame2003 folders (sets like aladbl don't load in MAME 2003-Plus)
+for c in flycast_xtreme fbneo-plus mame2010; do
     copy "$E/usr/lib/libretro/${c}_libretro.so" "$HOME_DIR/cores/${c}_libretro.so"
 done
 if [ $DOWNLOAD = 1 ]; then
     T=$(mktemp -d)
-    for c in fbneo mame2003_plus mednafen_pce_fast mednafen_ngp; do
+    for c in mednafen_pce_fast mednafen_ngp; do
         if curl -sSfL -m 300 -o "$T/$c.zip" "https://buildbot.libretro.com/nightly/linux/armhf/latest/${c}_libretro.so.zip" &&
            unzip -oq "$T/$c.zip" -d "$T"; then
             mkdir -p "$HOME_DIR/cores"; cp "$T/${c}_libretro.so" "$HOME_DIR/cores/"; echo "  + cores/${c}_libretro.so (buildbot)"
@@ -102,6 +105,25 @@ if [ $DOWNLOAD = 1 ]; then
         fi
     done
     rm -rf "$T"
+fi
+
+echo "Nintendo 64 (the stock system's standalone mupen64plus):"
+N=$HOME_DIR/mupen64plus
+if [ -e "$E/usr/bin/mupen64plus" ] && [ -e "$E/usr/lib/mupen64plus/mupen64plus-video-rice.so" ]; then
+    mkdir -p "$N/lib" "$N/plugins" "$N/data"
+    cp "$E/usr/bin/mupen64plus" "$N/"
+    cp -L "$E/usr/lib/libmupen64plus.so.2.0.0" "$N/lib/libmupen64plus.so.2"
+    # libraries it needs that goodluckOS doesn't have
+    for l in libminizip.so.1 libspeexdsp.so.1 libsamplerate.so.0 libbz2.so.1.0 liblzma.so.5 libzstd.so.1; do
+        cp -L "$E/usr/lib/$l" "$N/lib/"
+    done
+    for p in audio-sdl input-sdl rsp-hle video-rice; do cp "$E/usr/lib/mupen64plus/mupen64plus-$p.so" "$N/plugins/"; done
+    cp -rL "$E/usr/share/mupen64plus/." "$N/data/" 2>/dev/null || true
+    rm -f "$N/data/font.ttf"; cp -L "$E/usr/share/fonts/dejavu/DejaVuSans.ttf" "$N/data/font.ttf" 2>/dev/null || true
+    cp "$HERE/k36/mupen64plus/launch.sh" "$HERE/k36/mupen64plus/mupen64plus.cfg" "$N/"
+    echo "  + mupen64plus/ (Select + R1/L1 save/load state, Select + Start quits)"
+else
+    echo "  - no mupen64plus on the stock card"
 fi
 
 echo "BIOS:"
@@ -137,7 +159,7 @@ Playstation|psx
 PC Engine|pcengine
 Neo Geo Pocket Color|ngpc
 Arcade (FinalBurn Neo)|fbneo
-Arcade (MAME 2003-Plus)|mame2003
+Arcade (MAME 2010)|mame2003
 Nintendo DS|nds
 Nintendo 64|n64
 Dreamcast|dreamcast
