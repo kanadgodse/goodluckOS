@@ -16,5 +16,6 @@ else
     amixer -q -c "$CARD" sset "$CONTROL" "${new}%" unmute
 fi
 
-# On-screen bar (drawn by glos-osd.so in the running app, and by Puppy)
+# On-screen bar (drawn by glos-osd.so in the running app, and by Puppy), readable by them
+umask 022
 echo "volume $new" > /dev/shm/glos-osd.tmp && mv /dev/shm/glos-osd.tmp /dev/shm/glos-osd

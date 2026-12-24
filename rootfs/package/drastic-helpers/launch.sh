@@ -16,7 +16,8 @@ mkdir -p config
 drastic-keys 2>/tmp/drastic-keys.log &
 KEYS=$!
 sleep 0.3   # let the virtual keyboard appear before SDL looks for input devices
-LD_PRELOAD="/usr/lib/drastic-helpers/drastic_shim.so${LD_PRELOAD:+ $LD_PRELOAD}" ./drastic "$1" > /tmp/drastic.log 2>&1
+# (plus GLOS_PRELOAD: see /etc/profile.d/glos_osd.sh)
+LD_PRELOAD="/usr/lib/drastic-helpers/drastic_shim.so${GLOS_PRELOAD:+ $GLOS_PRELOAD}" ./drastic "$1" > /tmp/drastic.log 2>&1
 rc=$?
 kill $KEYS 2>/dev/null
 exit $rc

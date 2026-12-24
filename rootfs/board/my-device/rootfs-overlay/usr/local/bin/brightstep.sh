@@ -11,5 +11,6 @@ esac
 
 echo "$new" > "$BL/brightness"
 
-# On-screen bar (drawn by glos-osd.so in the running app, and by Puppy)
+# On-screen bar (drawn by glos-osd.so in the running app, and by Puppy), readable by them
+umask 022
 echo "brightness $((new * 100 / max))" > /dev/shm/glos-osd.tmp && mv /dev/shm/glos-osd.tmp /dev/shm/glos-osd

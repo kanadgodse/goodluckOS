@@ -1,6 +1,8 @@
 config BR2_PACKAGE_GLOS_OSD
 	bool "glos-osd"
+	depends on BR2_PACKAGE_HAS_LIBGLES
 	help
-	  On-screen volume and brightness bars over apps: an LD_PRELOAD
+	  On-screen volume and brightness bars, and a stats line
+	  (FPS, CPU, GPU, RAM, temperature) over apps: an LD_PRELOAD
 	  library that draws them over each frame an OpenGL ES app shows
 	  (through eglSwapBuffers or SDL_GL_SwapWindow).
