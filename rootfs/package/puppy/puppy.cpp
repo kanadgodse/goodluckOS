@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <set>
 #include <vector>
 
 #include <sys/stat.h>
@@ -516,6 +517,7 @@ struct Archive {
     std::string name, description, command, defaultIcon;
     std::vector<std::string> dirs, exts, iconDirs;
     bool gamelistNames = false;
+    bool subfolders = false;   // ENTRY_SUBFOLDERS=1: also look in subfolders
 };
 
 struct Record {
@@ -576,6 +578,7 @@ static void parseAppsFile(const std::string& path, std::vector<Record>& records,
             a.exts        = splitList(get("ENTRY_EXTENSIONS"));
             a.iconDirs    = splitList(get("ENTRY_ICONS_DIRECTORIES"));
             a.gamelistNames = lower(get("ENTRY_NAMES")) == "gamelist";
+            { std::string v = lower(get("ENTRY_SUBFOLDERS")); a.subfolders = v == "1" || v == "yes" || v == "true"; }
             if (!a.name.empty() && !a.dirs.empty()) upsert(records, rec);
         } else if (section == "THEME" && !get("NAME").empty()) {
             // Pictures for a row, by its name; a later file's THEME replaces an earlier one's.
@@ -620,16 +623,37 @@ static std::string buildArchiveCommand(const std::string& tmpl, const std::strin
     return out;
 }
 
+// The file names in an icon directory, listed once: checking each game's candidates on the card
+// one by one is slow with thousands of games.
+static const std::set<std::string>& iconDirFiles(const std::string& dir) {
+    static std::map<std::string, std::set<std::string>> cache;
+    auto it = cache.find(dir);
+    if (it != cache.end()) return it->second;
+    std::set<std::string>& files = cache[dir];
+    std::error_code ec;
+    for (fs::directory_iterator d(dir, ec), end; !ec && d != end; d.increment(ec))
+        files.insert(d->path().filename().string());
+    return files;
+}
+
 static std::string findArchiveIcon(const Archive& a, const std::string& stem) {
     static const char* kExts[] = {"png", "jpg", "jpeg"};
     for (const auto& dir : a.iconDirs) {
-        for (const char* ext : kExts) {
-            fs::path p = fs::path(dir) / (stem + "." + ext);
-            std::error_code ec;
-            if (fs::is_regular_file(p, ec)) return p.string();
-        }
+        const auto& files = iconDirFiles(dir);
+        for (const char* ext : kExts)
+            if (files.count(stem + "." + ext)) return (fs::path(dir) / (stem + "." + ext)).string();
     }
     return a.defaultIcon;
+}
+
+// Subfolders an ENTRY_SUBFOLDERS scan skips: pictures, videos and manuals of front ends.
+static bool isMediaDir(const std::string& name) {
+    static const char* kSkip[] = {"icons", "image", "images", "snap", "snaps", "videos", "video", "manuals",
+                                  "media", "wheel", "wheels", "boxart", "screenshots", "titles", "marquees"};
+    if (name.empty() || name[0] == '.' || name.rfind("downloaded_", 0) == 0) return true;
+    const std::string l = lower(name);
+    for (const char* k : kSkip) if (l == k) return true;
+    return false;
 }
 
 // File name -> <name> from an EmulationStation gamelist.xml in dir, if there is one.
@@ -674,12 +698,19 @@ static std::vector<Entry> expandArchive(const Archive& a) {
     }
 
     std::vector<Entry> out;
+    std::set<std::string> seen;   // a game in several subfolders is listed once
     for (const auto& dir : a.dirs) {
         std::map<std::string, std::string> titles;
         if (a.gamelistNames) titles = readGamelist(dir);
         std::error_code ec;
-        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto opts = fs::directory_options::skip_permission_denied;
+        for (fs::recursive_directory_iterator it(dir, opts, ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code ec2;
+            if (it->is_directory(ec2)) {
+                if (!a.subfolders || it.depth() >= 4 || isMediaDir(it->path().filename().string()))
+                    it.disable_recursion_pending();
+                continue;
+            }
             if (!it->is_regular_file(ec2)) continue;
 
             const fs::path& p = it->path();
@@ -689,6 +720,7 @@ static std::vector<Entry> expandArchive(const Archive& a) {
             if (!ext.empty()) ext.erase(0, 1);
             if (!exts.empty() && std::find(exts.begin(), exts.end(), ext) == exts.end()) continue;
 
+            if (!seen.insert(p.stem().string()).second) continue;
             Entry e;
             e.category    = a.name;
             e.name        = p.stem().string();
@@ -708,16 +740,17 @@ static std::vector<Entry> expandArchive(const Archive& a) {
     return out;
 }
 
-static void addToCategory(std::vector<Category>& cats, const Entry& e) {
-    for (auto& c : cats) {
-        if (c.name != e.category) continue;
-        for (auto& existing : c.entries) {
-            if (existing.name == e.name) { existing = e; return; }
-        }
-        c.entries.push_back(e);
-        return;
-    }
-    { Category c; c.name = e.category; c.entries.push_back(e); cats.push_back(c); }
+// index: category<TAB>name -> (category, entry) positions, so this stays fast with thousands of games
+using CatalogIndex = std::map<std::string, std::pair<size_t, size_t>>;
+static void addToCategory(std::vector<Category>& cats, const Entry& e, CatalogIndex& index) {
+    const std::string key = e.category + "\t" + e.name;
+    auto found = index.find(key);
+    if (found != index.end()) { cats[found->second.first].entries[found->second.second] = e; return; }
+    size_t c = 0;
+    while (c < cats.size() && cats[c].name != e.category) ++c;
+    if (c == cats.size()) { Category nc; nc.name = e.category; cats.push_back(nc); }
+    cats[c].entries.push_back(e);
+    index[key] = {c, cats[c].entries.size() - 1};
 }
 
 static std::vector<Category> loadCatalog(std::string& favBackground, std::string& favLogo) {
@@ -736,11 +769,12 @@ static std::vector<Category> loadCatalog(std::string& favBackground, std::string
     }
 
     std::vector<Category> cats;
+    CatalogIndex index;
     for (const auto& rec : records) {
         if (rec.isArchive) {
-            for (const auto& e : expandArchive(rec.archive)) addToCategory(cats, e);
+            for (const auto& e : expandArchive(rec.archive)) addToCategory(cats, e, index);
         } else {
-            addToCategory(cats, rec.entry);
+            addToCategory(cats, rec.entry, index);
         }
     }
     for (auto& c : cats) {

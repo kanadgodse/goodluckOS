@@ -61,6 +61,10 @@ Add `ENTRY_NAMES=gamelist` to show each game under the `<name>` an EmulationStat
 games, whose files have short names like `aladbl.zip`. Games keep their file name for cover art
 and favourites, and a game the gamelist doesn't list is shown under its file name.
 
+Add `ENTRY_SUBFOLDERS=1` to also look for games in subfolders, up to four levels down. Folders of
+pictures, videos and manuals (`icons`, `images`, `snap`, `downloaded_*` and the like) are skipped,
+and a game found in several folders is listed once.
+
 ### Row pictures
 A `[THEME]` section gives a row (by its name) a background picture, shown darkened behind the row,
 and a logo shown in place of the row's name. Either key may be left out. `NAME=Favourites` applies
