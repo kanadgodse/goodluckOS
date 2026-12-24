@@ -29,8 +29,40 @@ static const char* kStateFile     = "/dev/shm/launcher_state";
 static const char* kAutoStartFile = "/home/player/autolaunch";
 static const char* kFavouritesFile = "/home/player/favourites";
 static const char* kFavouritesName = "Favourites";
+static const char* kSearchPrefix   = "Search: ";
 static const char* kOsdFile        = "/dev/shm/glos-osd";   // written by volstep.sh / brightstep.sh
 constexpr double kOsdShowSeconds   = 1.5;
+
+// The on-screen keyboard for searching (Start opens it).
+struct Keyboard {
+    struct Key { const char* label; char ch; int span; };   // ch: the character, or a command below
+    static constexpr char kSpace = ' ', kDel = 1, kClear = 2, kDone = 3;
+    static const std::vector<std::vector<Key>>& rows() {
+        static const std::vector<std::vector<Key>> r = {
+            {{"1",'1',1},{"2",'2',1},{"3",'3',1},{"4",'4',1},{"5",'5',1},{"6",'6',1},{"7",'7',1},{"8",'8',1},{"9",'9',1},{"0",'0',1}},
+            {{"Q",'q',1},{"W",'w',1},{"E",'e',1},{"R",'r',1},{"T",'t',1},{"Y",'y',1},{"U",'u',1},{"I",'i',1},{"O",'o',1},{"P",'p',1}},
+            {{"A",'a',1},{"S",'s',1},{"D",'d',1},{"F",'f',1},{"G",'g',1},{"H",'h',1},{"J",'j',1},{"K",'k',1},{"L",'l',1},{"'",'\'',1}},
+            {{"Z",'z',1},{"X",'x',1},{"C",'c',1},{"V",'v',1},{"B",'b',1},{"N",'n',1},{"M",'m',1},{"-",'-',1},{"&",'&',1},{".",'.',1}},
+            {{"Space",kSpace,4},{"Delete",kDel,2},{"Clear",kClear,2},{"Done",kDone,2}},
+        };
+        return r;
+    }
+    bool open = false;
+    std::string query;
+    int r = 1, k = 0;   // the highlighted key
+
+    static int startCol(const std::vector<Key>& row, int k) { int c = 0; for (int i = 0; i < k; ++i) c += row[i].span; return c; }
+    void move(int dx, int dy) {
+        const auto& R = rows();
+        if (dx) { int n = (int)R[r].size(); k = (k + dx + n) % n; }
+        if (dy) {
+            int col = startCol(R[r], k);
+            r = (r + dy + (int)R.size()) % (int)R.size();
+            for (k = 0; k < (int)R[r].size() - 1 && startCol(R[r], k + 1) <= col; ++k) {}
+        }
+    }
+};
+static Keyboard gKb;
 
 // The volume / brightness bar: the launcher draws it itself, as glos-osd.so does in apps.
 struct Osd {
@@ -419,6 +451,42 @@ struct Model {
                 if (categories[row].entries[c].id() == selId) { categories[row].col = (int)c; break; }
         auto& cur = categories[row];
         cur.col = std::clamp(cur.col, 0, std::max((int)cur.entries.size() - 1, 0));
+    }
+
+    static bool isSearchRow(const Category& c) { return c.name.rfind(kSearchPrefix, 0) == 0; }
+
+    // Entries from every system whose shown name contains all the words of q (any case, any order).
+    std::vector<const Entry*> searchMatches(const std::string& q) const {
+        std::vector<std::string> words;
+        { std::istringstream in(lower(q)); for (std::string w; in >> w;) words.push_back(w); }
+        std::vector<const Entry*> out;
+        if (words.empty()) return out;
+        for (const auto& cat : categories) {
+            if (cat.name == kFavouritesName || isSearchRow(cat)) continue;
+            for (const auto& e : cat.entries) {
+                std::string n = lower(e.shown());
+                bool all = true;
+                for (const auto& w : words) if (n.find(w) == std::string::npos) { all = false; break; }
+                if (all) out.push_back(&e);
+            }
+        }
+        return out;
+    }
+
+    // Put the results for q in a "Search: q" row below Favourites and move there; an empty q (or
+    // one with no results) just removes the row.
+    void setSearch(const std::string& q) {
+        std::vector<Entry> found;
+        for (const Entry* e : searchMatches(q)) found.push_back(*e);
+        for (size_t r = 0; r < categories.size(); ++r)
+            if (isSearchRow(categories[r])) { categories.erase(categories.begin() + r); if (row >= (int)r && row > 0) --row; break; }
+        if (found.empty()) { row = std::clamp(row, 0, (int)categories.size() - 1); return; }
+        Category c;
+        c.name = std::string(kSearchPrefix) + q;
+        c.entries = std::move(found);
+        int at = hasFavouritesRow() ? 1 : 0;
+        categories.insert(categories.begin() + at, c);
+        row = at;
     }
 
     bool find(const std::string& category, const std::string& name, int& outRow, int& outCol) const {
@@ -885,6 +953,7 @@ public:
 
         if (overlay) SDL_RenderCopy(renderer, overlay, nullptr, nullptr);
         drawText_(m, battery);
+        if (gKb.open) drawKeyboard(m);
         if (gOsd.visible()) drawOsd();
         SDL_RenderPresent(renderer);
     }
@@ -895,6 +964,43 @@ private:
         SDL_SetRenderDrawColor(renderer, r, g, b, 255);
         SDL_RenderFillRect(renderer, &rc);
     }
+    void drawKeyboard(const Model& m) {
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_Rect all{0, 0, kScreenW, kScreenH};
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 215);
+        SDL_RenderFillRect(renderer, &all);
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+
+        // the query and the first few matches
+        fill(20, 16, kScreenW - 40, 46, 45, 45, 45);
+        std::string shown = gKb.query + "_";
+        if (titleFont) drawText(renderer, titleFont, gKb.query.empty() ? "Search all games" : shown, 32, 18,
+                                gKb.query.empty() ? SDL_Color{150, 150, 150, 255} : kWhite, kScreenW - 64);
+        auto found = m.searchMatches(gKb.query);
+        int y = 70;
+        if (descFont) {
+            std::string count = gKb.query.empty() ? "Type with A, delete with B, Start to show the results"
+                              : found.empty() ? "No games match" : std::to_string(found.size()) + (found.size() == 1 ? " game" : " games");
+            drawText(renderer, descFont, count, 24, y, SDL_Color{170, 170, 170, 255}); y += 28;
+            for (size_t i = 0; i < found.size() && i < 4; ++i, y += 26)
+                drawText(renderer, descFont, found[i]->shown() + "   (" + found[i]->category + ")", 24, y, kWhite, kScreenW - 48);
+        }
+
+        // the keys
+        const auto& R = Keyboard::rows();
+        const int kw = 56, kh = 42, gap = 4, x0 = (kScreenW - (10 * kw + 9 * gap)) / 2, y0 = kScreenH - (int)R.size() * (kh + gap) - 10;
+        for (int r = 0; r < (int)R.size(); ++r) {
+            for (int k = 0; k < (int)R[r].size(); ++k) {
+                const auto& key = R[r][k];
+                int x = x0 + Keyboard::startCol(R[r], k) * (kw + gap), w = key.span * kw + (key.span - 1) * gap, yy = y0 + r * (kh + gap);
+                bool sel = r == gKb.r && k == gKb.k;
+                if (sel) fill(x, yy, w, kh, 255, 255, 255); else fill(x, yy, w, kh, 60, 60, 60);
+                if (uiFont) drawText(renderer, uiFont, key.label, x + (w - textWidth(uiFont, key.label)) / 2,
+                                     yy + (kh - TTF_FontHeight(uiFont)) / 2, sel ? kBlack : kWhite);
+            }
+        }
+    }
+
     // Same look as glos-osd.so: [icon] [20-step bar] [percent] near the bottom.
     void drawOsd() {
         const int pw = 300, ph = 34, px = (kScreenW - pw) / 2, py = kScreenH - ph - 24, pct = gOsd.pct;
@@ -994,7 +1100,7 @@ private:
 };
 
 enum class Action { None, Up, Down, Left, Right, Launch, ToggleAutoStart, ToggleFavourite,
-                    PrevLetter, NextLetter, PageLeft, PageRight };
+                    PrevLetter, NextLetter, PageLeft, PageRight, Search, Back };
 
 static Action actionFromKey(SDL_Keycode k) {
     switch (k) {
@@ -1007,6 +1113,9 @@ static Action actionFromKey(SDL_Keycode k) {
         case SDLK_f:      return Action::ToggleFavourite;
         case SDLK_PAGEUP:   return Action::PrevLetter;
         case SDLK_PAGEDOWN: return Action::NextLetter;
+        case SDLK_SLASH:     return Action::Search;
+        case SDLK_BACKSPACE: return Action::Back;
+        case SDLK_ESCAPE:    return Action::Back;
         default:          return Action::None;
     }
 }
@@ -1032,6 +1141,8 @@ static Action actionFromButton(Uint8 b) {
         case SDL_CONTROLLER_BUTTON_X:          return Action::ToggleFavourite;
         case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  return Action::PrevLetter;
         case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return Action::NextLetter;
+        case SDL_CONTROLLER_BUTTON_START:         return Action::Search;
+        case SDL_CONTROLLER_BUTTON_B:             return Action::Back;
         default:                               return Action::None;
     }
 }
@@ -1172,7 +1283,34 @@ int main() {
                 nextRepeat = SDL_GetTicks() + kRepeatDelayMs;
             }
 
+            if (gKb.open && action != Action::None) {
+                switch (action) {
+                    case Action::Up:    gKb.move(0, -1); break;
+                    case Action::Down:  gKb.move(0, 1);  break;
+                    case Action::Left:  gKb.move(-1, 0); break;
+                    case Action::Right: gKb.move(1, 0);  break;
+                    case Action::Launch: {
+                        char ch = Keyboard::rows()[gKb.r][gKb.k].ch;
+                        if (ch == Keyboard::kDel) { if (!gKb.query.empty()) gKb.query.pop_back(); }
+                        else if (ch == Keyboard::kClear) gKb.query.clear();
+                        else if (ch == Keyboard::kDone) { held = Action::None; model.setSearch(gKb.query); gKb.open = false; }
+                        else if (gKb.query.size() < 40 && !(ch == ' ' && (gKb.query.empty() || gKb.query.back() == ' '))) gKb.query += ch;
+                        break;
+                    }
+                    case Action::Back:
+                        if (gKb.query.empty()) gKb.open = false; else gKb.query.pop_back();
+                        break;
+                    case Action::Search: held = Action::None; model.setSearch(gKb.query); gKb.open = false; break;
+                    default: break;
+                }
+                dirty = true;
+                lastActivity = SDL_GetTicks();
+                continue;
+            }
+
             switch (action) {
+                case Action::Search: held = Action::None; gKb.open = true; break;
+                case Action::Back: break;
                 case Action::Up:    model.move(0, -1); break;
                 case Action::Down:  model.move(0, 1);  break;
                 case Action::Left:  model.move(-1, 0); break;

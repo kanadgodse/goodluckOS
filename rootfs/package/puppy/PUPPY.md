@@ -84,9 +84,15 @@ LOGO=/home/player/themes/nds-logo.png
 | **Toggle Favourite** | **X** Button |
 | **Previous / Next Letter** | **L1** / **R1** |
 | **Jump 10 Entries Back / Forward** | **L2** / **R2** |
+| **Search** | **Start** |
 
 Buttons are named as SDL's game controller names them (by position, as on an Xbox pad: **Y** is the
 top face button, **X** the left one).
+
+**Start** opens an on-screen keyboard to search every row at once: move with the D-pad or stick,
+type with **A**, delete with **B** (or close the keyboard when nothing is typed), and press **Start**
+or **Done** to show the results. Games whose name contains all the typed words, in any order, are
+listed in a **Search** row below Favourites. Searching for nothing removes that row.
 
 Favourited entries are listed in a **Favourites** row above the others. The list is kept in
 `/home/player/favourites`, one `category<TAB>name` per line.
