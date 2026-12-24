@@ -126,6 +126,28 @@ else
     echo "  - no mupen64plus on the stock card"
 fi
 
+echo "PSP (PPSSPP's fonts and system files, and the stock system's speed settings):"
+if [ -d "$E/usr/share/ppsspp/PPSSPP" ]; then
+    # Without them the core draws no text in the PSP's system dialogs, so games seem to hang there.
+    mkdir -p "$HOME_DIR/.config/retroarch/system" "$HOME_DIR/.config/retroarch/config/PPSSPP"
+    cp -r "$E/usr/share/ppsspp/PPSSPP" "$HOME_DIR/.config/retroarch/system/"
+    O="$HOME_DIR/.config/retroarch/config/PPSSPP/PPSSPP.opt"
+    [ -f "$O" ] || cat > "$O" <<'OPT'
+ppsspp_internal_resolution = "480x272"
+ppsspp_frameskip = "1"
+ppsspp_frameskiptype = "Number of frames"
+ppsspp_auto_frameskip = "disabled"
+ppsspp_software_skinning = "enabled"
+ppsspp_cpu_core = "JIT"
+ppsspp_fast_memory = "enabled"
+ppsspp_inflight_frames = "Up to 2"
+ppsspp_lazy_texture_caching = "enabled"
+OPT
+    echo "  + .config/retroarch/system/PPSSPP, config/PPSSPP/PPSSPP.opt"
+else
+    echo "  - no PPSSPP files on the stock card"
+fi
+
 echo "BIOS:"
 B=$HOME_DIR/.config/retroarch/system
 for f in bios_CD_E.bin bios_CD_J.bin bios_CD_U.bin scph1001.bin scph101.bin scph5500.bin scph5501.bin \
